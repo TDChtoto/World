@@ -134,7 +134,7 @@ public partial class GraphCanvas : UserControl
             Child = new TextBlock
             {
                 Text = text,
-                Foreground = Brushes.White,
+                Foreground = GetContrastBrush(ParseColor(colorHex, isWorld ? "#3E5F8A" : "#3A3F52")),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
@@ -175,6 +175,13 @@ public partial class GraphCanvas : UserControl
 
         Panel.SetZIndex(line, 1);
         GraphSurface.Children.Add(line);
+    }
+
+
+    private static Brush GetContrastBrush(Color color)
+    {
+        var luminance = (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0;
+        return luminance > 0.58 ? Brushes.Black : Brushes.White;
     }
 
     private static Color ParseColor(string? colorHex, string fallbackHex)

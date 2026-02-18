@@ -23,9 +23,9 @@
             <RowDefinition Height="28"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#171B24" MouseLeftButtonDown="TopBar_OnMouseLeftButtonDown">
+        <Border Grid.Row="0" Background="#131925" MouseLeftButtonDown="TopBar_OnMouseLeftButtonDown">
             <Grid>
-                <TextBlock Text="WorldArchive" Foreground="#F0F3FA" VerticalAlignment="Center" Margin="14,0,0,0" FontWeight="SemiBold"/>
+                <TextBlock Text="WorldArchive — EpicSausage" Foreground="#F0F3FA" VerticalAlignment="Center" Margin="14,0,0,0" FontWeight="SemiBold"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="—" Width="48" Click="Minimize_OnClick" />
                     <Button Content="🗖" Width="48" Click="Maximize_OnClick" />
@@ -40,7 +40,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="{StaticResource PanelBrush}" Padding="12">
+            <Border Grid.Column="0" Background="{StaticResource PanelBrush}" Padding="14" CornerRadius="12">
                 <StackPanel>
                     <TextBlock Text="Навигация" Foreground="#B8C1D6" FontSize="14" Margin="6,6,6,12"/>
                     <Button Content="Хранилище" Command="{Binding NavigateCommand}" CommandParameter="Storage"/>
@@ -54,7 +54,7 @@
                 </StackPanel>
             </Border>
 
-            <Grid Grid.Column="1" Margin="12">
+            <Grid Grid.Column="1" Margin="14">
                 <Grid.Resources>
                                         <DataTemplate x:Key="StorageTemplate">
                         <Grid>
@@ -77,10 +77,10 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Width="280" Height="180" Margin="8" CornerRadius="12" Background="{StaticResource CardBrush}" BorderThickness="1" BorderBrush="#3A4258">
+                                            <Border Width="280" Height="180" Margin="8" CornerRadius="12" Background="#202736" BorderThickness="1" BorderBrush="#323D56">
                                                 <Grid>
                                                     <Image Source="{Binding CoverImagePath}" Stretch="UniformToFill" Opacity="0.48"/>
-                                                    <Border Background="#990F131B"/>
+                                                    <Border Background="#8A0D121B"/>
                                                     <StackPanel VerticalAlignment="Bottom" Margin="10">
                                                         <TextBlock Text="{Binding Name}" Foreground="White" FontWeight="SemiBold" FontSize="16"/>
                                                         <TextBlock Text="{Binding Description}" Foreground="#CFD6E7" TextTrimming="CharacterEllipsis"/>
@@ -115,8 +115,8 @@
                                     <DataTemplate>
                                         <Border Background="{Binding ColorHex}" Margin="6" Padding="10" CornerRadius="10">
                                             <StackPanel>
-                                                <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="Bold"/>
-                                                <TextBlock Text="{Binding Content}" Foreground="#E8EDF9" TextWrapping="Wrap" MaxHeight="80" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Title}" Foreground="{Binding ColorHex, Converter={StaticResource ContrastForegroundConverter}}" FontWeight="Bold"/>
+                                                <TextBlock Text="{Binding Content}" Foreground="{Binding ColorHex, Converter={StaticResource ContrastForegroundConverter}}" TextWrapping="Wrap" MaxHeight="80" TextTrimming="CharacterEllipsis" Opacity="0.95"/>
                                                 <ItemsControl ItemsSource="{Binding Tags}">
                                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate><DataTemplate><Border Background="#31384A" Margin="2" Padding="4,2" CornerRadius="6"><TextBlock Text="{Binding}" Foreground="#BFD3FF"/></Border></DataTemplate></ItemsControl.ItemTemplate>
@@ -189,7 +189,7 @@
             </Grid>
         </Grid>
 
-        <Border Grid.Row="2" Background="#171B24">
+        <Border Grid.Row="2" Background="#131925">
             <TextBlock Text="{Binding FooterInfo}" Foreground="#8D9AB8" VerticalAlignment="Center" Margin="12,0"/>
         </Border>
     </Grid>
