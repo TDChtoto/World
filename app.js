@@ -1,23 +1,34 @@
-const STORAGE_KEY = 'world-archive-data-v4';
+const STORAGE_KEY = 'world-archive-data-v5';
+
+const DEFAULT_SETTINGS = {
+  compactMode: false,
+  animations: true,
+  searchDelay: 180,
+};
 
 const state = loadState();
 let activeView = 'vault';
 let selectedWorldId = state.worlds[0]?.id ?? null;
 let query = '';
 let draggingTaskId = null;
+let debouncedRender = null;
 
 const ui = {
   tabVault: document.getElementById('tabVault'),
   tabBoard: document.getElementById('tabBoard'),
   tabGraph: document.getElementById('tabGraph'),
   tabManage: document.getElementById('tabManage'),
+  tabSettings: document.getElementById('tabSettings'),
 
   viewVault: document.getElementById('viewVault'),
   viewBoard: document.getElementById('viewBoard'),
   viewGraph: document.getElementById('viewGraph'),
   viewManage: document.getElementById('viewManage'),
+  viewSettings: document.getElementById('viewSettings'),
 
+  pageTitle: document.getElementById('pageTitle'),
   globalSearch: document.getElementById('globalSearch'),
+
   worldGrid: document.getElementById('worldGrid'),
   detailTitle: document.getElementById('detailTitle'),
   detailDescription: document.getElementById('detailDescription'),
@@ -65,6 +76,10 @@ const ui = {
   importInput: document.getElementById('importInput'),
   resetBtn: document.getElementById('resetBtn'),
 
+  settingCompact: document.getElementById('settingCompact'),
+  settingAnimations: document.getElementById('settingAnimations'),
+  settingSearchDelay: document.getElementById('settingSearchDelay'),
+
   emptyTemplate: document.getElementById('emptyTemplate'),
   kanban: document.getElementById('kanban'),
 };
@@ -72,11 +87,11 @@ const ui = {
 function uid() { return crypto.randomUUID(); }
 
 function parseTags(raw) {
-  return [...new Set(String(raw || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  return [...new Set(String(raw || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))];
 }
 
-function escapeHtml(value) {
-  return String(value)
+function escapeHtml(v) {
+  return String(v)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -84,55 +99,66 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-function normalizeWorld(value) {
+function normalizeWorld(v = {}) {
   return {
-    id: value.id || uid(),
-    name: String(value.name || ''),
-    description: String(value.description || ''),
-    tags: Array.isArray(value.tags) ? value.tags.filter(Boolean) : [],
-    imageData: typeof value.imageData === 'string' ? value.imageData : (typeof value.image === 'string' ? value.image : ''),
+    id: v.id || uid(),
+    name: String(v.name || ''),
+    description: String(v.description || ''),
+    tags: Array.isArray(v.tags) ? v.tags.filter(Boolean) : [],
+    imageData: typeof v.imageData === 'string' ? v.imageData : (typeof v.image === 'string' ? v.image : ''),
   };
 }
 
-function normalizeEntry(value) {
+function normalizeEntry(v = {}) {
   return {
-    id: value.id || uid(),
-    title: String(value.title || ''),
-    type: value.type === 'art' ? 'art' : 'text',
-    link: String(value.link || ''),
-    content: String(value.content || ''),
-    tags: Array.isArray(value.tags) ? value.tags.filter(Boolean) : [],
+    id: v.id || uid(),
+    title: String(v.title || ''),
+    type: v.type === 'art' ? 'art' : 'text',
+    link: String(v.link || ''),
+    content: String(v.content || ''),
+    tags: Array.isArray(v.tags) ? v.tags.filter(Boolean) : [],
   };
 }
 
-function normalizeRelation(value) {
+function normalizeRelation(v = {}) {
   return {
-    id: value.id || uid(),
-    worldId: String(value.worldId || ''),
-    entryId: String(value.entryId || ''),
-    label: String(value.label || ''),
+    id: v.id || uid(),
+    worldId: String(v.worldId || ''),
+    entryId: String(v.entryId || ''),
+    label: String(v.label || ''),
   };
 }
 
-function normalizeTask(value) {
+function normalizeTask(v = {}) {
   return {
-    id: value.id || uid(),
-    title: String(value.title || ''),
-    description: String(value.description || ''),
-    status: ['todo', 'inprogress', 'done'].includes(value.status) ? value.status : 'todo',
-    worldId: String(value.worldId || ''),
-    entryId: String(value.entryId || ''),
-    tags: Array.isArray(value.tags) ? value.tags.filter(Boolean) : [],
+    id: v.id || uid(),
+    title: String(v.title || ''),
+    description: String(v.description || ''),
+    status: ['todo', 'inprogress', 'done'].includes(v.status) ? v.status : 'todo',
+    worldId: String(v.worldId || ''),
+    entryId: String(v.entryId || ''),
+    tags: Array.isArray(v.tags) ? v.tags.filter(Boolean) : [],
+  };
+}
+
+function normalizeSettings(s = {}) {
+  return {
+    compactMode: Boolean(s.compactMode),
+    animations: s.animations !== false,
+    searchDelay: Number.isFinite(Number(s.searchDelay)) ? Math.min(1000, Math.max(0, Number(s.searchDelay))) : DEFAULT_SETTINGS.searchDelay,
   };
 }
 
 function loadState() {
   const raw = localStorage.getItem(STORAGE_KEY)
+    || localStorage.getItem('world-archive-data-v4')
     || localStorage.getItem('world-archive-data-v3')
     || localStorage.getItem('world-archive-data-v2')
     || localStorage.getItem('world-archive-data-v1');
 
-  if (!raw) return { worlds: [], entries: [], relations: [], tasks: [] };
+  if (!raw) {
+    return { worlds: [], entries: [], relations: [], tasks: [], settings: { ...DEFAULT_SETTINGS } };
+  }
 
   try {
     const parsed = JSON.parse(raw);
@@ -141,9 +167,10 @@ function loadState() {
       entries: Array.isArray(parsed.entries) ? parsed.entries.map(normalizeEntry) : [],
       relations: Array.isArray(parsed.relations) ? parsed.relations.map(normalizeRelation) : [],
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks.map(normalizeTask) : [],
+      settings: normalizeSettings(parsed.settings || DEFAULT_SETTINGS),
     };
   } catch {
-    return { worlds: [], entries: [], relations: [], tasks: [] };
+    return { worlds: [], entries: [], relations: [], tasks: [], settings: { ...DEFAULT_SETTINGS } };
   }
 }
 
@@ -151,21 +178,7 @@ function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-function isMatch(textParts = [], tags = []) {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const haystack = textParts.filter(Boolean).join(' ').toLowerCase();
-  const t = tags.map((x) => x.toLowerCase());
-  if (q.startsWith('#')) return t.some((x) => x.includes(q.slice(1)));
-  return haystack.includes(q) || t.some((x) => x.includes(q));
-}
-
-function emptyNode() {
-  return ui.emptyTemplate.content.cloneNode(true);
-}
-
-
-function debounce(fn, delay = 160) {
+function debounce(fn, delay = 180) {
   let timer;
   return (...args) => {
     clearTimeout(timer);
@@ -173,36 +186,68 @@ function debounce(fn, delay = 160) {
   };
 }
 
-const debouncedRenderAll = debounce(() => renderAll(), 180);
-
-function getRelationCountMap() {
-  const map = new Map();
-  state.relations.forEach((rel) => {
-    map.set(rel.worldId, (map.get(rel.worldId) || 0) + 1);
-  });
-  return map;
+function emptyNode() {
+  return ui.emptyTemplate.content.cloneNode(true);
 }
 
+function isMatch(parts = [], tags = []) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const text = parts.filter(Boolean).join(' ').toLowerCase();
+  const lowTags = tags.map((t) => t.toLowerCase());
+  if (q.startsWith('#')) return lowTags.some((t) => t.includes(q.slice(1)));
+  return text.includes(q) || lowTags.some((t) => t.includes(q));
+}
 
 function setView(name) {
   activeView = name;
+
   const views = {
     vault: ui.viewVault,
     board: ui.viewBoard,
     graph: ui.viewGraph,
     manage: ui.viewManage,
+    settings: ui.viewSettings,
   };
+
   const tabs = {
     vault: ui.tabVault,
     board: ui.tabBoard,
     graph: ui.tabGraph,
     manage: ui.tabManage,
+    settings: ui.tabSettings,
   };
 
-  Object.entries(views).forEach(([key, node]) => node.classList.toggle('active', key === name));
-  Object.entries(tabs).forEach(([key, node]) => node.classList.toggle('active', key === name));
+  const titles = {
+    vault: 'Хранилище',
+    board: 'Доска',
+    graph: 'Граф',
+    manage: 'Управление',
+    settings: 'Настройки',
+  };
+
+  Object.entries(views).forEach(([key, el]) => el.classList.toggle('active', key === name));
+  Object.entries(tabs).forEach(([key, el]) => el.classList.toggle('active', key === name));
+  ui.pageTitle.textContent = titles[name] || 'World Archive';
 
   if (name === 'graph') renderGraph();
+}
+
+function applySettings() {
+  document.body.classList.toggle('compact', state.settings.compactMode);
+  document.body.classList.toggle('reduce-motion', !state.settings.animations);
+
+  ui.settingCompact.checked = state.settings.compactMode;
+  ui.settingAnimations.checked = state.settings.animations;
+  ui.settingSearchDelay.value = String(state.settings.searchDelay);
+
+  debouncedRender = debounce(() => renderAll(), state.settings.searchDelay);
+}
+
+function getRelationCountMap() {
+  const map = new Map();
+  state.relations.forEach((rel) => map.set(rel.worldId, (map.get(rel.worldId) || 0) + 1));
+  return map;
 }
 
 function renderSelects() {
@@ -215,10 +260,22 @@ function renderSelects() {
   ui.taskEntry.innerHTML = `<option value="">Без материала</option>${entryOptions}`;
 }
 
+function renderTagChips(container, tags) {
+  container.innerHTML = '';
+  tags.forEach((tag) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'tag tag-chip';
+    chip.dataset.tag = tag;
+    chip.textContent = `#${tag}`;
+    container.appendChild(chip);
+  });
+}
+
 function renderWorldGrid() {
   ui.worldGrid.innerHTML = '';
-  const worlds = state.worlds.filter((w) => isMatch([w.name, w.description], w.tags));
 
+  const worlds = state.worlds.filter((w) => isMatch([w.name, w.description], w.tags));
   if (!worlds.length) {
     ui.worldGrid.appendChild(emptyNode());
     renderWorldDetails(null);
@@ -250,18 +307,6 @@ function renderWorldGrid() {
   renderWorldDetails(selectedWorldId);
 }
 
-function renderTagChips(container, tags) {
-  container.innerHTML = '';
-  tags.forEach((tag) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'tag tag-chip';
-    chip.dataset.tag = tag;
-    chip.textContent = `#${tag}`;
-    container.appendChild(chip);
-  });
-}
-
 function renderWorldDetails(worldId) {
   ui.detailEntries.innerHTML = '';
   ui.detailRelations.innerHTML = '';
@@ -286,8 +331,14 @@ function renderWorldDetails(worldId) {
 
   const relations = state.relations.filter((r) => r.worldId === worldId);
   const entryIds = new Set(relations.map((r) => r.entryId));
-  const entries = state.entries.filter((e) => entryIds.has(e.id)).filter((e) => isMatch([e.title, e.content], e.tags));
-  const tasks = state.tasks.filter((t) => t.worldId === worldId).filter((t) => isMatch([t.title, t.description], t.tags));
+
+  const entries = state.entries
+    .filter((e) => entryIds.has(e.id))
+    .filter((e) => isMatch([e.title, e.content, e.link], e.tags));
+
+  const tasks = state.tasks
+    .filter((t) => t.worldId === worldId)
+    .filter((t) => isMatch([t.title, t.description], t.tags));
 
   if (!entries.length) ui.detailEntries.appendChild(emptyNode());
   else entries.forEach((e) => {
@@ -344,15 +395,16 @@ function renderEntryList() {
 
 function renderRelationList() {
   ui.relationList.innerHTML = '';
-  const rels = state.relations.filter((r) => {
+
+  const relations = state.relations.filter((r) => {
     const w = state.worlds.find((x) => x.id === r.worldId);
     const e = state.entries.find((x) => x.id === r.entryId);
     return w && e && isMatch([r.label, w.name, e.title], [...w.tags, ...e.tags]);
   });
 
-  if (!rels.length) return ui.relationList.appendChild(emptyNode());
+  if (!relations.length) return ui.relationList.appendChild(emptyNode());
 
-  rels.forEach((r) => {
+  relations.forEach((r) => {
     const w = state.worlds.find((x) => x.id === r.worldId);
     const e = state.entries.find((x) => x.id === r.entryId);
     const card = document.createElement('article');
@@ -371,6 +423,7 @@ function taskStatusLabel(status) {
 function createTaskElement(task) {
   const world = state.worlds.find((w) => w.id === task.worldId);
   const entry = state.entries.find((e) => e.id === task.entryId);
+
   const card = document.createElement('article');
   card.className = `task ${task.status}`;
   card.draggable = true;
@@ -388,6 +441,7 @@ function renderBoard() {
   ui.doneList.innerHTML = '';
 
   const tasks = state.tasks.filter((t) => isMatch([t.title, t.description], t.tags));
+
   tasks.forEach((t) => {
     const node = createTaskElement(t);
     if (t.status === 'todo') ui.todoList.appendChild(node);
@@ -399,18 +453,20 @@ function renderBoard() {
   ui.inprogressCount.textContent = String(tasks.filter((t) => t.status === 'inprogress').length);
   ui.doneCount.textContent = String(tasks.filter((t) => t.status === 'done').length);
 
-  [ui.todoList, ui.inprogressList, ui.doneList].forEach((col) => {
-    if (!col.children.length) col.appendChild(emptyNode());
+  [ui.todoList, ui.inprogressList, ui.doneList].forEach((list) => {
+    if (!list.children.length) list.appendChild(emptyNode());
   });
 }
 
 function setupDnD() {
   document.querySelectorAll('.column').forEach((col) => {
-    col.addEventListener('dragover', (e) => {
-      e.preventDefault();
+    col.addEventListener('dragover', (event) => {
+      event.preventDefault();
       col.classList.add('drag-over');
     });
+
     col.addEventListener('dragleave', () => col.classList.remove('drag-over'));
+
     col.addEventListener('drop', () => {
       col.classList.remove('drag-over');
       if (!draggingTaskId) return;
@@ -444,61 +500,61 @@ function renderGraph() {
   const cx = width / 2;
   const cy = height / 2;
 
-  const points = (arr, radius, offset = 0, labelKey = 'name') => {
+  const points = (arr, radius, offset, field) => {
     const map = new Map();
     arr.forEach((item, i) => {
       const angle = (i / Math.max(arr.length, 1)) * Math.PI * 2 + offset;
       map.set(item.id, {
         x: cx + Math.cos(angle) * radius,
         y: cy + Math.sin(angle) * radius,
-        label: item[labelKey] || item.title || item.name || 'Без названия',
+        label: item[field] || item.title || item.name || 'Без названия',
       });
     });
     return map;
   };
 
-  const worldPoints = points(worlds, 310, 0, 'name');
-  const entryPoints = points(entries, 205, Math.PI / 6, 'title');
-  const taskPoints = points(tasks, 100, Math.PI / 12, 'title');
+  const worldPts = points(worlds, 310, 0, 'name');
+  const entryPts = points(entries, 205, Math.PI / 6, 'title');
+  const taskPts = points(tasks, 100, Math.PI / 12, 'title');
 
-  const line = (a, b) => {
+  const drawLine = (a, b) => {
     if (!a || !b) return;
-    const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    ln.setAttribute('x1', String(a.x));
-    ln.setAttribute('y1', String(a.y));
-    ln.setAttribute('x2', String(b.x));
-    ln.setAttribute('y2', String(b.y));
-    ln.setAttribute('class', 'graph-line');
-    ui.graph.appendChild(ln);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', String(a.x));
+    line.setAttribute('y1', String(a.y));
+    line.setAttribute('x2', String(b.x));
+    line.setAttribute('y2', String(b.y));
+    line.setAttribute('class', 'graph-line');
+    ui.graph.appendChild(line);
   };
 
-  state.relations.forEach((r) => line(worldPoints.get(r.worldId), entryPoints.get(r.entryId)));
+  state.relations.forEach((r) => drawLine(worldPts.get(r.worldId), entryPts.get(r.entryId)));
   tasks.forEach((t) => {
-    if (t.worldId) line(taskPoints.get(t.id), worldPoints.get(t.worldId));
-    if (t.entryId) line(taskPoints.get(t.id), entryPoints.get(t.entryId));
+    if (t.worldId) drawLine(taskPts.get(t.id), worldPts.get(t.worldId));
+    if (t.entryId) drawLine(taskPts.get(t.id), entryPts.get(t.entryId));
   });
 
-  const drawNodes = (map, cls, r) => {
+  const drawNodes = (map, cls, radius) => {
     map.forEach((p) => {
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       c.setAttribute('cx', String(p.x));
       c.setAttribute('cy', String(p.y));
-      c.setAttribute('r', String(r));
+      c.setAttribute('r', String(radius));
       c.setAttribute('class', cls);
       ui.graph.appendChild(c);
 
-      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      t.setAttribute('x', String(p.x + 10));
-      t.setAttribute('y', String(p.y + 4));
-      t.setAttribute('class', 'graph-label');
-      t.textContent = p.label.length > 30 ? `${p.label.slice(0, 30)}…` : p.label;
-      ui.graph.appendChild(t);
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', String(p.x + 10));
+      label.setAttribute('y', String(p.y + 4));
+      label.setAttribute('class', 'graph-label');
+      label.textContent = p.label.length > 28 ? `${p.label.slice(0, 28)}…` : p.label;
+      ui.graph.appendChild(label);
     });
   };
 
-  drawNodes(worldPoints, 'graph-world', 11);
-  drawNodes(entryPoints, 'graph-entry', 8);
-  drawNodes(taskPoints, 'graph-task', 6);
+  drawNodes(worldPts, 'graph-world', 11);
+  drawNodes(entryPts, 'graph-entry', 8);
+  drawNodes(taskPts, 'graph-task', 6);
 }
 
 function removeWorld(worldId) {
@@ -550,21 +606,14 @@ ui.tabVault.addEventListener('click', () => setView('vault'));
 ui.tabBoard.addEventListener('click', () => setView('board'));
 ui.tabGraph.addEventListener('click', () => setView('graph'));
 ui.tabManage.addEventListener('click', () => setView('manage'));
+ui.tabSettings.addEventListener('click', () => setView('settings'));
 
 ui.globalSearch.addEventListener('input', () => {
   query = ui.globalSearch.value;
-  debouncedRenderAll();
+  debouncedRender();
 });
 
 ui.worldGrid.addEventListener('click', (event) => {
-  const tag = event.target.closest('[data-tag]');
-  if (tag) {
-    query = `#${tag.dataset.tag}`;
-    ui.globalSearch.value = query;
-    renderAll();
-    return;
-  }
-
   const card = event.target.closest('[data-world]');
   if (!card) return;
   selectedWorldId = card.dataset.world;
@@ -587,7 +636,6 @@ ui.taskForm.addEventListener('submit', (event) => {
   state.tasks.unshift(normalizeTask({
     id: uid(),
     title,
-    description: '',
     status: 'todo',
     worldId: ui.taskWorld.value,
     entryId: ui.taskEntry.value,
@@ -712,6 +760,8 @@ ui.importInput.addEventListener('change', async () => {
     state.entries = Array.isArray(parsed.entries) ? parsed.entries.map(normalizeEntry) : [];
     state.relations = Array.isArray(parsed.relations) ? parsed.relations.map(normalizeRelation) : [];
     state.tasks = Array.isArray(parsed.tasks) ? parsed.tasks.map(normalizeTask) : [];
+    state.settings = normalizeSettings(parsed.settings || state.settings);
+    applySettings();
     selectedWorldId = state.worlds[0]?.id ?? null;
     persistAndRender();
   } catch {
@@ -733,5 +783,25 @@ ui.resetBtn.addEventListener('click', () => {
   persistAndRender();
 });
 
+ui.settingCompact.addEventListener('change', () => {
+  state.settings.compactMode = ui.settingCompact.checked;
+  applySettings();
+  saveState();
+});
+
+ui.settingAnimations.addEventListener('change', () => {
+  state.settings.animations = ui.settingAnimations.checked;
+  applySettings();
+  saveState();
+});
+
+ui.settingSearchDelay.addEventListener('change', () => {
+  const val = Math.min(1000, Math.max(0, Number(ui.settingSearchDelay.value) || 0));
+  state.settings.searchDelay = val;
+  applySettings();
+  saveState();
+});
+
 setupDnD();
+applySettings();
 renderAll();
