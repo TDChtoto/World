@@ -14,6 +14,7 @@ APP_SUBTITLE = "Создано TDChtoto для команды EpicSausage"
 DATA_DIR = Path("app_data")
 IMAGES_DIR = DATA_DIR / "images"
 DATA_FILE = DATA_DIR / "world_vault_data.json"
+SUPPORTED_RESOLUTIONS = ["1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440"]
 
 
 @dataclass
@@ -48,7 +49,13 @@ class DataStore:
         self.worlds: Dict[str, World] = {}
         self.cards: Dict[str, Card] = {}
         self.links: List[Link] = []
-        self.settings = {"theme": "Темная", "default_world": "", "window": "1600x940"}
+        self.settings = {
+            "theme": "Темная",
+            "default_world": "",
+            "window": "1920x1080",
+            "resolution": "1920x1080",
+            "is_maximized": False,
+        }
         self.load()
 
     def load(self):
@@ -112,15 +119,22 @@ class WorldVaultApp:
         self.world_card_frame_refs: List[tk.Widget] = []
         self._world_combo_map: Dict[str, str] = {}
         self._card_combo_map: Dict[str, str] = {}
+        self._drag_start_x = 0
+        self._drag_start_y = 0
+        self.is_maximized = bool(self.store.settings.get("is_maximized", False))
 
+        self.root.overrideredirect(True)
         self.root.title(APP_TITLE)
-        self.root.geometry(self.store.settings.get("window", "1600x940"))
+        start_geometry = self.store.settings.get("window") or self.store.settings.get("resolution", "1920x1080")
+        self.root.geometry(start_geometry)
         self.root.minsize(1280, 760)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self._configure_style()
         self._build_layout()
         self.refresh_all_views()
+        if self.is_maximized:
+            self.toggle_maximize()
 
     def _configure_style(self):
         self.colors = {
@@ -132,6 +146,9 @@ class WorldVaultApp:
             "accent": "#6d9dff",
             "danger": "#cb5c70",
             "border": "#2d3442",
+            "titlebar": "#0e1015",
+            "titlebar_hover": "#1b2130",
+            "titlebar_close": "#b94a5d",
         }
         self.root.configure(bg=self.colors["bg"])
         style = ttk.Style()
@@ -150,7 +167,12 @@ class WorldVaultApp:
         style.configure("Danger.TButton", font=("Segoe UI", 10, "bold"), padding=8, background=self.colors["danger"], foreground="white")
 
     def _build_layout(self):
-        root_frame = ttk.Frame(self.root, style="Content.TFrame")
+        outer = tk.Frame(self.root, bg=self.colors["border"], highlightthickness=1, highlightbackground=self.colors["border"])
+        outer.pack(fill="both", expand=True)
+
+        self._build_custom_titlebar(outer)
+
+        root_frame = ttk.Frame(outer, style="Content.TFrame")
         root_frame.pack(fill="both", expand=True)
 
         self.sidebar = ttk.Frame(root_frame, width=220, style="Sidebar.TFrame")
@@ -186,6 +208,67 @@ class WorldVaultApp:
         self._build_graph_page()
         self._build_settings_page()
         self.show_page("Хранилище")
+
+    def _build_custom_titlebar(self, parent: tk.Widget):
+        bar = tk.Frame(parent, bg=self.colors["titlebar"], height=38)
+        bar.pack(fill="x", side="top")
+        bar.pack_propagate(False)
+
+        title = tk.Label(bar, text=APP_TITLE, bg=self.colors["titlebar"], fg=self.colors["text_soft"], font=("Segoe UI", 10, "bold"))
+        title.pack(side="left", padx=12)
+
+        buttons_frame = tk.Frame(bar, bg=self.colors["titlebar"])
+        buttons_frame.pack(side="right")
+
+        min_btn = self._titlebar_button(buttons_frame, "—", self.minimize_window)
+        max_btn = self._titlebar_button(buttons_frame, "❐", self.toggle_maximize)
+        close_btn = self._titlebar_button(buttons_frame, "✕", self.on_close, close=True)
+        min_btn.pack(side="left")
+        max_btn.pack(side="left")
+        close_btn.pack(side="left")
+
+        for widget in (bar, title):
+            widget.bind("<ButtonPress-1>", self.start_move)
+            widget.bind("<B1-Motion>", self.do_move)
+            widget.bind("<Double-Button-1>", lambda _: self.toggle_maximize())
+
+    def _titlebar_button(self, parent: tk.Widget, text: str, command, close: bool = False):
+        bg = self.colors["titlebar"]
+        hover = self.colors["titlebar_close"] if close else self.colors["titlebar_hover"]
+        btn = tk.Label(parent, text=text, bg=bg, fg=self.colors["text"], width=5, height=2, font=("Segoe UI", 9))
+        btn.bind("<Button-1>", lambda _: command())
+        btn.bind("<Enter>", lambda _: btn.configure(bg=hover))
+        btn.bind("<Leave>", lambda _: btn.configure(bg=bg))
+        return btn
+
+    def start_move(self, event):
+        self._drag_start_x = event.x_root
+        self._drag_start_y = event.y_root
+
+    def do_move(self, event):
+        if self.is_maximized:
+            return
+        x = self.root.winfo_x() + (event.x_root - self._drag_start_x)
+        y = self.root.winfo_y() + (event.y_root - self._drag_start_y)
+        self.root.geometry(f"+{x}+{y}")
+        self._drag_start_x = event.x_root
+        self._drag_start_y = event.y_root
+
+    def minimize_window(self):
+        self.root.update_idletasks()
+        self.root.iconify()
+
+    def toggle_maximize(self):
+        if not self.is_maximized:
+            self.store.settings["window"] = self.root.geometry()
+            screen_w = self.root.winfo_screenwidth()
+            screen_h = self.root.winfo_screenheight()
+            self.root.geometry(f"{screen_w}x{screen_h}+0+0")
+            self.is_maximized = True
+        else:
+            restore = self.store.settings.get("window", self.store.settings.get("resolution", "1920x1080"))
+            self.root.geometry(restore)
+            self.is_maximized = False
 
     def show_page(self, page_name: str):
         for frame in self.pages.values():
@@ -281,14 +364,21 @@ class WorldVaultApp:
         self.pages["Настройки"] = frame
         card = ttk.Frame(frame, style="Card.TFrame")
         card.pack(fill="x", padx=6, pady=6)
+
         ttk.Label(card, text="Тема").grid(row=0, column=0, sticky="w", padx=12, pady=10)
         self.theme_var = tk.StringVar(value=self.store.settings.get("theme", "Темная"))
         ttk.Combobox(card, textvariable=self.theme_var, values=["Темная", "Светлая"], state="readonly").grid(row=0, column=1, sticky="ew", padx=12, pady=10)
-        ttk.Label(card, text="Мир по умолчанию").grid(row=1, column=0, sticky="w", padx=12, pady=10)
+
+        ttk.Label(card, text="Разрешение окна").grid(row=1, column=0, sticky="w", padx=12, pady=10)
+        self.resolution_var = tk.StringVar(value=self.store.settings.get("resolution", "1920x1080"))
+        ttk.Combobox(card, textvariable=self.resolution_var, values=SUPPORTED_RESOLUTIONS, state="readonly").grid(row=1, column=1, sticky="ew", padx=12, pady=10)
+
+        ttk.Label(card, text="Мир по умолчанию").grid(row=2, column=0, sticky="w", padx=12, pady=10)
         self.default_world_var = tk.StringVar()
         self.default_world_combo = ttk.Combobox(card, textvariable=self.default_world_var, state="readonly")
-        self.default_world_combo.grid(row=1, column=1, sticky="ew", padx=12, pady=10)
-        ttk.Button(card, text="Сохранить настройки", style="Accent.TButton", command=self.save_settings).grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=12)
+        self.default_world_combo.grid(row=2, column=1, sticky="ew", padx=12, pady=10)
+
+        ttk.Button(card, text="Сохранить настройки", style="Accent.TButton", command=self.save_settings).grid(row=3, column=0, columnspan=2, sticky="ew", padx=12, pady=12)
         card.columnconfigure(1, weight=1)
 
     def refresh_all_views(self):
@@ -524,7 +614,7 @@ class WorldVaultApp:
                 x1, y1 = pos[link.source_card_id]
                 x2, y2 = pos[link.target_card_id]
                 self.graph_canvas.create_line(x1, y1, x2, y2, fill="#7ca4ff", width=2)
-                self.graph_canvas.create_text((x1+x2)/2, (y1+y2)/2 - 8, text=link.relation[:16], fill="#b5c8ff", font=("Segoe UI", 8))
+                self.graph_canvas.create_text((x1 + x2) / 2, (y1 + y2) / 2 - 8, text=link.relation[:16], fill="#b5c8ff", font=("Segoe UI", 8))
         for card in cards:
             x, y = pos[card.id]
             world = self.store.worlds.get(card.world_id)
@@ -547,8 +637,16 @@ class WorldVaultApp:
             if label == self.default_world_var.get():
                 default_world_id = wid
                 break
+
+        selected_resolution = self.resolution_var.get() if self.resolution_var.get() in SUPPORTED_RESOLUTIONS else "1920x1080"
         self.store.settings["theme"] = self.theme_var.get() or "Темная"
         self.store.settings["default_world"] = default_world_id
+        self.store.settings["resolution"] = selected_resolution
+
+        if not self.is_maximized:
+            self.root.geometry(selected_resolution)
+            self.store.settings["window"] = selected_resolution
+
         self.store.save()
         messagebox.showinfo("Настройки", "Сохранено")
 
@@ -556,9 +654,12 @@ class WorldVaultApp:
         self.theme_var.set(self.store.settings.get("theme", "Темная"))
         default_world_id = self.store.settings.get("default_world", "")
         self.default_world_var.set(self._world_combo_map.get(default_world_id, "(не выбрано)"))
+        self.resolution_var.set(self.store.settings.get("resolution", "1920x1080"))
 
     def on_close(self):
-        self.store.settings["window"] = self.root.geometry()
+        self.store.settings["is_maximized"] = self.is_maximized
+        if not self.is_maximized:
+            self.store.settings["window"] = self.root.geometry()
         self.store.save()
         self.root.destroy()
 
