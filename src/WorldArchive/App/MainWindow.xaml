@@ -1,0 +1,201 @@
+<Window x:Class="WorldArchive.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:WorldArchive.App.ViewModels"
+        xmlns:controls="clr-namespace:WorldArchive.App.Controls"
+        mc:Ignorable="d"
+        Title="WorldArchive"
+        Height="1080"
+        Width="1920"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        Background="#0B1120">
+    <Window.Resources>
+        <vm:MainViewModel x:Key="MainVm" />
+        <controls:HexToBrushConverter x:Key="HexToBrush" />
+        <controls:ImagePathConverter x:Key="ImageConv" />
+    </Window.Resources>
+
+    <Border CornerRadius="12" BorderThickness="1" BorderBrush="#1E293B" Background="#0B1120">
+        <DockPanel>
+            <Grid DockPanel.Dock="Top" Height="44" Background="#111827" MouseDown="TitleBar_MouseDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="WorldArchive · Хранилище миров" Foreground="#E2E8F0" VerticalAlignment="Center" Margin="12,0" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="—" Width="44" Height="44" Background="Transparent" Click="Minimize_Click" />
+                    <Button Content="▢" Width="44" Height="44" Background="Transparent" Click="Restore_Click" />
+                    <Button Content="✕" Width="44" Height="44" Background="#7F1D1D" Click="Close_Click" />
+                </StackPanel>
+            </Grid>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="240" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#111827" Padding="12">
+                    <StackPanel>
+                        <TextBlock Text="Навигация" Foreground="#94A3B8" Margin="0,0,0,8" />
+                        <Button Content="Хранилище" Command="{Binding OpenTabCommand}" CommandParameter="Хранилище"/>
+                        <Button Content="Карточки" Command="{Binding OpenTabCommand}" CommandParameter="Карточки"/>
+                        <Button Content="Поиск" Command="{Binding OpenTabCommand}" CommandParameter="Поиск"/>
+                        <Button Content="Древо связей" Command="{Binding OpenTabCommand}" CommandParameter="Связи"/>
+                        <Button Content="Настройки" Command="{Binding OpenTabCommand}" CommandParameter="Настройки"/>
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Column="1" Margin="14">
+                    <Grid.Resources>
+                        <Style TargetType="Border" x:Key="Panel">
+                            <Setter Property="Background" Value="#111827" />
+                            <Setter Property="CornerRadius" Value="14" />
+                            <Setter Property="Padding" Value="14" />
+                        </Style>
+                    </Grid.Resources>
+
+
+                    <Grid x:Name="StoreView" Visibility="Collapsed">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ActiveTab}" Value="Хранилище">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="380" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Panel}" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="Новый мир" FontSize="20" Foreground="#E2E8F0" Margin="0,0,0,8" />
+                                <TextBox Text="{Binding NewWorldName, UpdateSourceTrigger=PropertyChanged}" KeyDown="EnterSubmit_KeyDown" />
+                                <TextBox Text="{Binding NewWorldColor, UpdateSourceTrigger=PropertyChanged}" ToolTip="HEX цвет" />
+                                <Button Content="Добавить мир" Command="{Binding AddWorldCommand}" />
+                                <Separator Margin="0,8"/>
+                                <TextBlock Text="Миры" Foreground="#CBD5E1" Margin="0,0,0,8"/>
+                                <ScrollViewer Height="700">
+                                    <ItemsControl ItemsSource="{Binding Worlds}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding ColorHex, Converter={StaticResource HexToBrush}}" CornerRadius="12" Padding="10" Margin="0,0,0,8" MouseDown="WorldCard_MouseDown">
+                                                    <StackPanel>
+                                                        <Image Height="110" Source="{Binding ImagePath, Converter={StaticResource ImageConv}}" Stretch="UniformToFill"/>
+                                                        <TextBlock Text="{Binding Name}" Foreground="White" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource Panel}">
+                            <StackPanel>
+                                <TextBlock Text="Выбранный мир" FontSize="20" Foreground="#E2E8F0" />
+                                <TextBlock Text="{Binding SelectedWorld.Name}" Foreground="#F8FAFC" FontSize="16" Margin="0,6,0,10" />
+                                <Button Content="Выбрать изображение" Command="{Binding AddWorldImageCommand}" />
+                                <TextBlock Text="Карточки мира" Foreground="#CBD5E1" Margin="0,8,0,6"/>
+                                <ListBox ItemsSource="{Binding WorldCards}" SelectedItem="{Binding SelectedCard}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{Binding ColorHex, Converter={StaticResource HexToBrush}}" CornerRadius="8" Margin="0,0,0,8" Padding="10">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Tags}" Foreground="#CBD5E1" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Grid x:Name="CardsView" Visibility="Collapsed">
+                        <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ActiveTab}" Value="Карточки"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+                        <Border Style="{StaticResource Panel}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="500"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Новая карточка" FontSize="20" Foreground="#E2E8F0"/>
+                                    <TextBlock Text="Сначала выберите мир на вкладке Хранилище" Foreground="#94A3B8" Margin="0,0,0,8"/>
+                                    <TextBox Text="{Binding NewCardTitle, UpdateSourceTrigger=PropertyChanged}" KeyDown="EnterSubmit_KeyDown"/>
+                                    <TextBox Text="{Binding NewCardTags, UpdateSourceTrigger=PropertyChanged}" ToolTip="Теги через запятую"/>
+                                    <TextBox Text="{Binding NewCardColor, UpdateSourceTrigger=PropertyChanged}" ToolTip="HEX цвет"/>
+                                    <TextBox Text="{Binding NewCardText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="180" TextWrapping="Wrap"/>
+                                    <Button Content="Добавить карточку" Command="{Binding AddCardCommand}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Связи выбранной карточки" FontSize="18" Foreground="#E2E8F0"/>
+                                    <ComboBox ItemsSource="{Binding LinkCandidates}" DisplayMemberPath="Title" SelectedItem="{Binding SecondaryLinkCard}" />
+                                    <Button Content="Связать карточки" Command="{Binding AddLinkCommand}" />
+                                    <ListBox ItemsSource="{Binding SelectedCardLinks}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate><TextBlock Foreground="#E2E8F0" Text="{Binding Label}"/></DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <Grid x:Name="SearchView" Visibility="Collapsed">
+                        <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ActiveTab}" Value="Поиск"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+                        <Border Style="{StaticResource Panel}">
+                            <StackPanel>
+                                <TextBlock Text="Поиск по карточкам и тегам" FontSize="20" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+                                <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                                <ListBox ItemsSource="{Binding FilteredCards}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#0F172A" CornerRadius="10" Margin="0,0,0,8" Padding="10">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding Tags}" Foreground="#93C5FD"/>
+                                                    <TextBlock Text="{Binding Text}" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Grid x:Name="GraphView" Visibility="Collapsed">
+                        <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ActiveTab}" Value="Связи"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+                        <Border Style="{StaticResource Panel}">
+                            <StackPanel>
+                                <TextBlock Text="Интерактивное древо связей" FontSize="20" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+                                <controls:GraphCanvas Height="780" Cards="{Binding Cards}" Links="{Binding Links}"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Grid x:Name="SettingsView" Visibility="Collapsed">
+                        <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ActiveTab}" Value="Настройки"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
+                        <Border Style="{StaticResource Panel}">
+                            <StackPanel Width="560">
+                                <TextBlock Text="Настройки" FontSize="24" Foreground="#E2E8F0" />
+                                <TextBlock Text="Разрешение окна" Foreground="#94A3B8" Margin="0,8,0,0"/>
+                                <ComboBox ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}"/>
+                                <Button Content="Применить" Command="{Binding SaveResolutionCommand}"/>
+                                <TextBlock Text="{Binding AuthorInfo}" Foreground="#93C5FD" Margin="0,20,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </DockPanel>
+    </Border>
+</Window>
