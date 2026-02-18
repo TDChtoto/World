@@ -36,6 +36,22 @@
             <Setter Property="BorderThickness" Value="1"/>
         </Style>
 
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="#1C2230"/>
+            <Setter Property="Foreground" Value="#F3F6FF"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Style.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter Property="Background" Value="#2C3A55"/>
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#30405E"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <Style TargetType="ListBox">
             <Setter Property="Background" Value="#121722"/>
             <Setter Property="Foreground" Value="#EAF1FF"/>

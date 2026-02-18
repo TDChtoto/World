@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Win32;
 using WorldArchive.Models;
@@ -163,7 +164,7 @@ public class MainViewModel : ObservableObject
 
     public string FooterInfo => "Создано для команды EpicSausage • Автор: TDChtoto";
 
-    private bool SetField<T>(ref T field, T value, string? propertyName = null)
+    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
         {
@@ -172,6 +173,7 @@ public class MainViewModel : ObservableObject
 
         field = value;
         OnPropertyChanged(propertyName);
+        CommandManager.InvalidateRequerySuggested();
         return true;
     }
 
