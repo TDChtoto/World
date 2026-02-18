@@ -42,11 +42,11 @@
                 <Border Grid.Column="0" Background="#111827" Padding="12">
                     <StackPanel>
                         <TextBlock Text="Навигация" Foreground="#94A3B8" Margin="0,0,0,8" />
-                        <Button Content="Хранилище" Command="{Binding OpenTabCommand}" CommandParameter="Хранилище"/>
-                        <Button Content="Карточки" Command="{Binding OpenTabCommand}" CommandParameter="Карточки"/>
-                        <Button Content="Поиск" Command="{Binding OpenTabCommand}" CommandParameter="Поиск"/>
-                        <Button Content="Древо связей" Command="{Binding OpenTabCommand}" CommandParameter="Связи"/>
-                        <Button Content="Настройки" Command="{Binding OpenTabCommand}" CommandParameter="Настройки"/>
+                        <Button Content="Хранилище" Click="OpenStoreTab_Click"/>
+                        <Button Content="Карточки" Click="OpenCardsTab_Click"/>
+                        <Button Content="Поиск" Click="OpenSearchTab_Click"/>
+                        <Button Content="Древо связей" Click="OpenGraphTab_Click"/>
+                        <Button Content="Настройки" Click="OpenSettingsTab_Click"/>
                     </StackPanel>
                 </Border>
 

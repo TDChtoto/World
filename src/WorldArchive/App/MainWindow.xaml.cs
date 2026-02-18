@@ -48,4 +48,14 @@ public partial class MainWindow : Window
             Vm.EnterKeyCommand.Execute(null);
         }
     }
+
+    private void OpenStoreTab_Click(object sender, RoutedEventArgs e) => Vm.ActiveTab = "Хранилище";
+
+    private void OpenCardsTab_Click(object sender, RoutedEventArgs e) => Vm.ActiveTab = "Карточки";
+
+    private void OpenSearchTab_Click(object sender, RoutedEventArgs e) => Vm.ActiveTab = "Поиск";
+
+    private void OpenGraphTab_Click(object sender, RoutedEventArgs e) => Vm.ActiveTab = "Связи";
+
+    private void OpenSettingsTab_Click(object sender, RoutedEventArgs e) => Vm.ActiveTab = "Настройки";
 }
