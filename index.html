@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>World Archive Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1>World Archive Studio</h1>
+      <p>Автономное приложение для миров, материалов, задач и графа связей</p>
+    </div>
+    <div class="header-actions">
+      <button id="exportBtn" class="btn">Экспорт JSON</button>
+      <label for="importInput" class="btn btn-ghost">Импорт JSON</label>
+      <input id="importInput" type="file" accept="application/json" hidden />
+      <button id="resetBtn" class="btn btn-danger">Сброс</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Главная навигация">
+    <button id="tabVault" class="tab active">Хранилище</button>
+    <button id="tabBoard" class="tab">Доска</button>
+    <button id="tabGraph" class="tab">Граф</button>
+    <button id="tabManage" class="tab">Управление</button>
+  </nav>
+
+  <main>
+    <section id="viewVault" class="view active">
+      <div class="panel">
+        <div class="split-row">
+          <div>
+            <h2>Миры</h2>
+            <p class="muted">Выберите мир, чтобы увидеть связанные материалы, задачи и связи.</p>
+          </div>
+          <input id="globalSearch" type="text" placeholder="Поиск по названию, описанию, тегам (#магия)" />
+        </div>
+        <div id="worldGrid" class="world-grid"></div>
+      </div>
+
+      <div class="panel">
+        <h2 id="detailTitle">Выберите мир</h2>
+        <p id="detailDescription" class="muted">Детали мира появятся здесь.</p>
+        <div id="detailTags" class="tags"></div>
+
+        <div class="triple-grid">
+          <section>
+            <h3>Материалы</h3>
+            <div id="detailEntries" class="list"></div>
+          </section>
+          <section>
+            <h3>Связи</h3>
+            <div id="detailRelations" class="list"></div>
+          </section>
+          <section>
+            <h3>Задачи</h3>
+            <div id="detailTasks" class="list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section id="viewBoard" class="view">
+      <div class="panel">
+        <div class="split-row">
+          <div>
+            <h2>Канбан-доска</h2>
+            <p class="muted">Перетаскивайте карточки между колонками (как Trello).</p>
+          </div>
+          <form id="taskForm" class="inline-form">
+            <input id="taskTitle" type="text" placeholder="Название задачи" required />
+            <select id="taskWorld"></select>
+            <select id="taskEntry"></select>
+            <input id="taskTags" type="text" placeholder="Теги через запятую" />
+            <button class="btn" type="submit">Добавить</button>
+          </form>
+        </div>
+
+        <div class="kanban" id="kanban">
+          <section class="column" data-status="todo">
+            <header>Идеи <span id="todoCount" class="counter">0</span></header>
+            <div id="todoList" class="dropzone"></div>
+          </section>
+          <section class="column" data-status="inprogress">
+            <header>В работе <span id="inprogressCount" class="counter">0</span></header>
+            <div id="inprogressList" class="dropzone"></div>
+          </section>
+          <section class="column" data-status="done">
+            <header>Готово <span id="doneCount" class="counter">0</span></header>
+            <div id="doneList" class="dropzone"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section id="viewGraph" class="view">
+      <div class="panel">
+        <h2>Граф связей</h2>
+        <p class="muted">Obsidian-like карта: миры, материалы и задачи.</p>
+        <div class="legend">
+          <span class="dot world-dot"></span> Мир
+          <span class="dot entry-dot"></span> Материал
+          <span class="dot task-dot"></span> Задача
+        </div>
+        <svg id="graph" viewBox="0 0 1400 780" class="graph"></svg>
+      </div>
+    </section>
+
+    <section id="viewManage" class="view">
+      <div class="manage-grid">
+        <section class="panel">
+          <h2>Миры</h2>
+          <form id="worldForm" class="form">
+            <input id="worldName" type="text" placeholder="Название мира" required />
+            <textarea id="worldDescription" rows="3" placeholder="Описание"></textarea>
+            <input id="worldTags" type="text" placeholder="Теги через запятую" />
+            <input id="worldImage" type="file" accept="image/*" />
+            <button class="btn" type="submit">Создать мир</button>
+          </form>
+          <div id="worldList" class="list"></div>
+        </section>
+
+        <section class="panel">
+          <h2>Материалы</h2>
+          <form id="entryForm" class="form">
+            <input id="entryTitle" type="text" placeholder="Название материала" required />
+            <select id="entryType">
+              <option value="text">Текст</option>
+              <option value="art">Арт</option>
+            </select>
+            <input id="entryLink" type="url" placeholder="Ссылка (необязательно)" />
+            <textarea id="entryContent" rows="3" placeholder="Содержание"></textarea>
+            <input id="entryTags" type="text" placeholder="Теги через запятую" />
+            <button class="btn" type="submit">Создать материал</button>
+          </form>
+          <div id="entryList" class="list"></div>
+        </section>
+
+        <section class="panel">
+          <h2>Связи</h2>
+          <form id="relationForm" class="form">
+            <select id="relationWorld"></select>
+            <select id="relationEntry"></select>
+            <input id="relationLabel" type="text" placeholder="Тип связи" required />
+            <button class="btn" type="submit">Создать связь</button>
+          </form>
+          <div id="relationList" class="list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <template id="emptyTemplate">
+    <div class="empty">Пока пусто.</div>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
