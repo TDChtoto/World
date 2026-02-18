@@ -6,7 +6,7 @@ import shutil
 import tkinter as tk
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import colorchooser, filedialog, messagebox, ttk
 from typing import Dict, List, Optional
 
 APP_TITLE = "EpicSausage World Vault"
@@ -15,6 +15,8 @@ DATA_DIR = Path("app_data")
 IMAGES_DIR = DATA_DIR / "images"
 DATA_FILE = DATA_DIR / "world_vault_data.json"
 SUPPORTED_RESOLUTIONS = ["1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440"]
+DEFAULT_WORLD_COLOR = "#2B3A55"
+DEFAULT_CARD_COLOR = "#223049"
 
 
 @dataclass
@@ -23,6 +25,7 @@ class World:
     name: str
     description: str = ""
     image_path: str = ""
+    color: str = DEFAULT_WORLD_COLOR
 
 
 @dataclass
@@ -32,6 +35,7 @@ class Card:
     title: str
     content: str = ""
     tags: List[str] = field(default_factory=list)
+    color: str = DEFAULT_CARD_COLOR
 
 
 @dataclass
@@ -64,8 +68,17 @@ class DataStore:
             return
         with self.file_path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-        self.worlds = {w["id"]: World(**w) for w in data.get("worlds", [])}
-        self.cards = {c["id"]: Card(**c) for c in data.get("cards", [])}
+
+        self.worlds = {}
+        for w in data.get("worlds", []):
+            w.setdefault("color", DEFAULT_WORLD_COLOR)
+            self.worlds[w["id"]] = World(**w)
+
+        self.cards = {}
+        for c in data.get("cards", []):
+            c.setdefault("color", DEFAULT_CARD_COLOR)
+            self.cards[c["id"]] = Card(**c)
+
         self.links = [Link(**l) for l in data.get("links", [])]
         self.settings.update(data.get("settings", {}))
 
@@ -122,9 +135,13 @@ class WorldVaultApp:
         self._drag_start_x = 0
         self._drag_start_y = 0
         self.is_maximized = bool(self.store.settings.get("is_maximized", False))
+        self.resizable_enabled = True
 
         self.root.overrideredirect(True)
         self.root.title(APP_TITLE)
+        self.root.bind("<Map>", self._on_map)
+        self.root.bind("<Escape>", lambda _: self.on_close())
+
         start_geometry = self.store.settings.get("window") or self.store.settings.get("resolution", "1920x1080")
         self.root.geometry(start_geometry)
         self.root.minsize(1280, 760)
@@ -138,30 +155,31 @@ class WorldVaultApp:
 
     def _configure_style(self):
         self.colors = {
-            "bg": "#111318",
-            "panel": "#171a20",
-            "panel_alt": "#1d222b",
-            "text": "#e7ebf3",
-            "text_soft": "#9ea8bb",
-            "accent": "#6d9dff",
+            "bg": "#0f1116",
+            "panel": "#171a21",
+            "panel_alt": "#1d222c",
+            "text": "#edf1f8",
+            "text_soft": "#9da8bd",
+            "accent": "#6f9bff",
             "danger": "#cb5c70",
-            "border": "#2d3442",
-            "titlebar": "#0e1015",
-            "titlebar_hover": "#1b2130",
+            "border": "#2b3442",
+            "titlebar": "#0b0d12",
+            "titlebar_hover": "#1a2232",
             "titlebar_close": "#b94a5d",
+            "input_bg": "#11151d",
         }
         self.root.configure(bg=self.colors["bg"])
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("TFrame", background=self.colors["panel"])
-        style.configure("Sidebar.TFrame", background="#101217")
+        style.configure("Sidebar.TFrame", background="#0f131a")
         style.configure("Content.TFrame", background=self.colors["bg"])
         style.configure("Card.TFrame", background=self.colors["panel_alt"])
         style.configure("TLabel", background=self.colors["panel"], foreground=self.colors["text"])
         style.configure("Title.TLabel", font=("Segoe UI", 18, "bold"), background=self.colors["bg"])
         style.configure("Subtitle.TLabel", font=("Segoe UI", 10), background=self.colors["bg"], foreground=self.colors["text_soft"])
-        style.configure("Sidebar.TButton", font=("Segoe UI", 11), padding=12, background="#151923", foreground=self.colors["text"], bordercolor=self.colors["border"])
-        style.map("Sidebar.TButton", background=[("active", "#202637")])
+        style.configure("Sidebar.TButton", font=("Segoe UI", 11), padding=12, background="#141926", foreground=self.colors["text"], bordercolor=self.colors["border"])
+        style.map("Sidebar.TButton", background=[("active", "#202c43")])
         style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), padding=8, background=self.colors["accent"], foreground="white")
         style.map("Accent.TButton", background=[("active", "#5a88ea")])
         style.configure("Danger.TButton", font=("Segoe UI", 10, "bold"), padding=8, background=self.colors["danger"], foreground="white")
@@ -179,11 +197,11 @@ class WorldVaultApp:
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
 
-        ttk.Label(self.sidebar, text="World Vault", font=("Segoe UI", 16, "bold"), background="#101217").pack(anchor="w", padx=18, pady=(18, 2))
-        ttk.Label(self.sidebar, text="EpicSausage", font=("Segoe UI", 9), background="#101217", foreground=self.colors["text_soft"]).pack(anchor="w", padx=18, pady=(0, 18))
+        ttk.Label(self.sidebar, text="World Vault", font=("Segoe UI", 16, "bold"), background="#0f131a").pack(anchor="w", padx=18, pady=(18, 2))
+        ttk.Label(self.sidebar, text="EpicSausage", font=("Segoe UI", 9), background="#0f131a", foreground=self.colors["text_soft"]).pack(anchor="w", padx=18, pady=(0, 18))
 
         self.page_buttons = {}
-        for page in ("Хранилище", "Карточки", "Древо связей", "Настройки"):
+        for page in ("Хранилище", "Карточки", "Поиск", "Древо связей", "Настройки"):
             b = ttk.Button(self.sidebar, text=page, style="Sidebar.TButton", command=lambda n=page: self.show_page(n))
             b.pack(fill="x", padx=12, pady=5)
             self.page_buttons[page] = b
@@ -205,6 +223,7 @@ class WorldVaultApp:
         self.pages: Dict[str, ttk.Frame] = {}
         self._build_storage_page()
         self._build_cards_page()
+        self._build_search_page()
         self._build_graph_page()
         self._build_settings_page()
         self.show_page("Хранилище")
@@ -220,11 +239,11 @@ class WorldVaultApp:
         buttons_frame = tk.Frame(bar, bg=self.colors["titlebar"])
         buttons_frame.pack(side="right")
 
-        min_btn = self._titlebar_button(buttons_frame, "—", self.minimize_window)
-        max_btn = self._titlebar_button(buttons_frame, "❐", self.toggle_maximize)
+        self.max_btn = self._titlebar_button(buttons_frame, "▢", self.toggle_maximize)
+        self.min_btn = self._titlebar_button(buttons_frame, "—", self.minimize_window)
         close_btn = self._titlebar_button(buttons_frame, "✕", self.on_close, close=True)
-        min_btn.pack(side="left")
-        max_btn.pack(side="left")
+        self.min_btn.pack(side="left")
+        self.max_btn.pack(side="left")
         close_btn.pack(side="left")
 
         for widget in (bar, title):
@@ -241,6 +260,15 @@ class WorldVaultApp:
         btn.bind("<Leave>", lambda _: btn.configure(bg=bg))
         return btn
 
+    def _styled_entry(self, parent, textvariable=None):
+        return tk.Entry(parent, textvariable=textvariable, bg=self.colors["input_bg"], fg=self.colors["text"],
+                        insertbackground=self.colors["text"], relief="flat", highlightthickness=1,
+                        highlightbackground=self.colors["border"], highlightcolor=self.colors["accent"],
+                        font=("Segoe UI", 10))
+
+    def _on_map(self, _):
+        self.root.overrideredirect(True)
+
     def start_move(self, event):
         self._drag_start_x = event.x_root
         self._drag_start_y = event.y_root
@@ -255,7 +283,7 @@ class WorldVaultApp:
         self._drag_start_y = event.y_root
 
     def minimize_window(self):
-        self.root.update_idletasks()
+        self.root.overrideredirect(False)
         self.root.iconify()
 
     def toggle_maximize(self):
@@ -265,10 +293,12 @@ class WorldVaultApp:
             screen_h = self.root.winfo_screenheight()
             self.root.geometry(f"{screen_w}x{screen_h}+0+0")
             self.is_maximized = True
+            self.max_btn.configure(text="❐")
         else:
             restore = self.store.settings.get("window", self.store.settings.get("resolution", "1920x1080"))
             self.root.geometry(restore)
             self.is_maximized = False
+            self.max_btn.configure(text="▢")
 
     def show_page(self, page_name: str):
         for frame in self.pages.values():
@@ -308,13 +338,14 @@ class WorldVaultApp:
         self.world_selector.pack(side="left", padx=8)
         self.world_selector.bind("<<ComboboxSelected>>", lambda _: self.on_world_selected())
         ttk.Button(top, text="+ Карточка", style="Accent.TButton", command=self.create_card).pack(side="left")
+        ttk.Button(top, text="Цвет карточки", command=self.pick_card_color).pack(side="left", padx=8)
         ttk.Button(top, text="Удалить", style="Danger.TButton", command=self.delete_selected_card).pack(side="left", padx=8)
 
         search_wrap = ttk.Frame(frame)
         search_wrap.pack(fill="x", pady=(10, 10))
-        ttk.Label(search_wrap, text="Поиск").pack(side="left")
+        ttk.Label(search_wrap, text="Поиск в мире").pack(side="left")
         self.search_var = tk.StringVar()
-        search_entry = ttk.Entry(search_wrap, textvariable=self.search_var)
+        search_entry = self._styled_entry(search_wrap, self.search_var)
         search_entry.pack(side="left", fill="x", expand=True, padx=8)
         search_entry.bind("<KeyRelease>", lambda _: self.refresh_cards_list())
 
@@ -326,20 +357,44 @@ class WorldVaultApp:
         paned.add(left, weight=2)
         paned.add(right, weight=3)
 
-        self.cards_list = tk.Listbox(left, bg="#161b24", fg=self.colors["text"], selectbackground=self.colors["accent"], font=("Segoe UI", 10), bd=0, highlightthickness=0)
+        self.cards_list = tk.Listbox(left, bg="#111722", fg=self.colors["text"], selectbackground=self.colors["accent"], font=("Segoe UI", 10), bd=0, highlightthickness=0)
         self.cards_list.pack(fill="both", expand=True)
         self.cards_list.bind("<<ListboxSelect>>", lambda _: self.load_selected_card_to_editor())
 
         ttk.Label(right, text="Заголовок").pack(anchor="w")
         self.card_title_var = tk.StringVar()
-        ttk.Entry(right, textvariable=self.card_title_var).pack(fill="x", pady=(2, 8))
+        self._styled_entry(right, self.card_title_var).pack(fill="x", pady=(2, 8))
         ttk.Label(right, text="Теги (через запятую)").pack(anchor="w")
         self.card_tags_var = tk.StringVar()
-        ttk.Entry(right, textvariable=self.card_tags_var).pack(fill="x", pady=(2, 8))
+        self._styled_entry(right, self.card_tags_var).pack(fill="x", pady=(2, 8))
         ttk.Label(right, text="Текст карточки").pack(anchor="w")
-        self.card_content_text = tk.Text(right, wrap="word", bg="#161b24", fg=self.colors["text"], insertbackground=self.colors["text"], bd=0, highlightthickness=0, padx=8, pady=8)
+        self.card_content_text = tk.Text(right, wrap="word", bg="#111722", fg=self.colors["text"], insertbackground=self.colors["text"], bd=0, highlightthickness=1, highlightbackground=self.colors["border"], highlightcolor=self.colors["accent"], padx=10, pady=10)
         self.card_content_text.pack(fill="both", expand=True, pady=(3, 8))
         ttk.Button(right, text="Сохранить", style="Accent.TButton", command=self.save_card_from_editor).pack(fill="x")
+
+    def _build_search_page(self):
+        frame = ttk.Frame(self.page_container, style="Content.TFrame")
+        self.pages["Поиск"] = frame
+
+        top = ttk.Frame(frame)
+        top.pack(fill="x", pady=(0, 8))
+        ttk.Label(top, text="Глобальный поиск").pack(side="left")
+        self.global_search_var = tk.StringVar()
+        self._styled_entry(top, self.global_search_var).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(top, text="Найти", style="Accent.TButton", command=self.run_global_search).pack(side="left")
+
+        filter_row = ttk.Frame(frame)
+        filter_row.pack(fill="x", pady=(0, 10))
+        ttk.Label(filter_row, text="Мир").pack(side="left")
+        self.search_world_combo = ttk.Combobox(filter_row, state="readonly", width=30)
+        self.search_world_combo.pack(side="left", padx=8)
+        ttk.Label(filter_row, text="Тег").pack(side="left")
+        self.search_tag_var = tk.StringVar()
+        self._styled_entry(filter_row, self.search_tag_var).pack(side="left", padx=8)
+
+        self.search_results = tk.Listbox(frame, bg="#111722", fg=self.colors["text"], selectbackground=self.colors["accent"], font=("Segoe UI", 10), bd=0, highlightthickness=0)
+        self.search_results.pack(fill="both", expand=True)
+        self.search_results.bind("<Double-Button-1>", lambda _: self.jump_to_selected_search_result())
 
     def _build_graph_page(self):
         frame = ttk.Frame(self.page_container, style="Content.TFrame")
@@ -352,11 +407,11 @@ class WorldVaultApp:
         self.target_selector = ttk.Combobox(toolbar, state="readonly", width=24)
         self.target_selector.pack(side="left", padx=(0, 8))
         self.relation_var = tk.StringVar(value="Связь")
-        ttk.Entry(toolbar, textvariable=self.relation_var, width=16).pack(side="left", padx=(0, 8))
+        self._styled_entry(toolbar, self.relation_var).pack(side="left", padx=(0, 8))
         ttk.Button(toolbar, text="+ Связь", style="Accent.TButton", command=self.add_link).pack(side="left")
         ttk.Button(toolbar, text="Удалить последнюю", style="Danger.TButton", command=self.remove_last_link).pack(side="left", padx=8)
 
-        self.graph_canvas = tk.Canvas(frame, bg="#0f131a", highlightthickness=1, highlightbackground=self.colors["border"])
+        self.graph_canvas = tk.Canvas(frame, bg="#0d1219", highlightthickness=1, highlightbackground=self.colors["border"])
         self.graph_canvas.pack(fill="both", expand=True)
 
     def _build_settings_page(self):
@@ -387,29 +442,45 @@ class WorldVaultApp:
         self.refresh_cards_list()
         self.refresh_settings()
         self.draw_graph()
+        self.run_global_search()
 
     def _world_dialog(self, title: str, world: Optional[World] = None):
         dialog = tk.Toplevel(self.root)
         dialog.title(title)
-        dialog.geometry("560x420")
+        dialog.geometry("620x440")
         dialog.configure(bg=self.colors["panel"])
         dialog.transient(self.root)
         dialog.grab_set()
 
         name_var = tk.StringVar(value=world.name if world else "")
         image_var = tk.StringVar(value=world.image_path if world else "")
+        color_var = tk.StringVar(value=world.color if world else DEFAULT_WORLD_COLOR)
 
         ttk.Label(dialog, text="Название мира").pack(anchor="w", padx=16, pady=(16, 4))
-        ttk.Entry(dialog, textvariable=name_var).pack(fill="x", padx=16)
+        self._styled_entry(dialog, name_var).pack(fill="x", padx=16)
         ttk.Label(dialog, text="Описание").pack(anchor="w", padx=16, pady=(10, 4))
-        description = tk.Text(dialog, height=8, bg="#161b24", fg=self.colors["text"], insertbackground=self.colors["text"], bd=0, highlightthickness=0)
+        description = tk.Text(dialog, height=8, bg="#111722", fg=self.colors["text"], insertbackground=self.colors["text"], bd=0, highlightthickness=1, highlightbackground=self.colors["border"], highlightcolor=self.colors["accent"], padx=10, pady=10)
         description.pack(fill="both", expand=True, padx=16)
         description.insert("1.0", world.description if world else "")
 
         img_row = ttk.Frame(dialog)
         img_row.pack(fill="x", padx=16, pady=10)
-        ttk.Entry(img_row, textvariable=image_var).pack(side="left", fill="x", expand=True)
+        self._styled_entry(img_row, image_var).pack(side="left", fill="x", expand=True)
         ttk.Button(img_row, text="Выбрать", command=lambda: self.select_image_file(image_var)).pack(side="left", padx=8)
+
+        color_row = ttk.Frame(dialog)
+        color_row.pack(fill="x", padx=16, pady=(0, 10))
+        ttk.Label(color_row, text="Цвет мира").pack(side="left")
+        color_preview = tk.Label(color_row, text=color_var.get(), bg=color_var.get(), fg="white", width=14)
+        color_preview.pack(side="left", padx=8)
+
+        def pick_world_color():
+            chosen = colorchooser.askcolor(color_var.get(), title="Выберите цвет мира")[1]
+            if chosen:
+                color_var.set(chosen)
+                color_preview.configure(text=chosen, bg=chosen)
+
+        ttk.Button(color_row, text="Выбрать цвет", command=pick_world_color).pack(side="left")
 
         def submit():
             name = name_var.get().strip()
@@ -418,7 +489,13 @@ class WorldVaultApp:
                 return
             world_id = world.id if world else self.store.next_id("world")
             saved_image = self.store.persist_image(image_var.get().strip()) if image_var.get().strip() else (world.image_path if world else "")
-            self.store.worlds[world_id] = World(id=world_id, name=name, description=description.get("1.0", "end").strip(), image_path=saved_image)
+            self.store.worlds[world_id] = World(
+                id=world_id,
+                name=name,
+                description=description.get("1.0", "end").strip(),
+                image_path=saved_image,
+                color=color_var.get() or DEFAULT_WORLD_COLOR,
+            )
             self.current_world_id = world_id
             self.store.save()
             dialog.destroy()
@@ -455,16 +532,23 @@ class WorldVaultApp:
         cols = 4
         for i, world in enumerate(worlds):
             row, col = divmod(i, cols)
-            tile = ttk.Frame(self.storage_grid_frame, style="Card.TFrame", padding=12)
+            tile = tk.Frame(self.storage_grid_frame, bg=world.color or DEFAULT_WORLD_COLOR, bd=0)
             tile.grid(row=row, column=col, padx=8, pady=8, sticky="nsew")
-            preview = tk.Canvas(tile, width=250, height=120, bg="#121720", highlightthickness=1, highlightbackground=self.colors["border"])
+
+            inner = tk.Frame(tile, bg="#11161f")
+            inner.pack(fill="both", expand=True, padx=2, pady=2)
+
+            preview = tk.Canvas(inner, width=250, height=116, bg="#0f1520", highlightthickness=0)
             preview.pack(fill="x")
             image_name = Path(world.image_path).name if world.image_path else "Нет обложки"
-            preview.create_text(125, 52, text=image_name[:30], fill=self.colors["text_soft"], font=("Segoe UI", 9))
-            ttk.Label(tile, text=world.name, font=("Segoe UI", 11, "bold"), background=self.colors["panel_alt"]).pack(anchor="w", pady=(8, 3))
-            ttk.Label(tile, text=(world.description[:90] + "…") if len(world.description) > 90 else (world.description or "Без описания"), wraplength=240, background=self.colors["panel_alt"], foreground=self.colors["text_soft"]).pack(anchor="w")
-            tile.bind("<Button-1>", lambda _, wid=world.id: self.open_world(wid))
-            preview.bind("<Button-1>", lambda _, wid=world.id: self.open_world(wid))
+            preview.create_text(125, 52, text=image_name[:30], fill="#93a5c9", font=("Segoe UI", 9))
+
+            tk.Label(inner, text=world.name, font=("Segoe UI", 11, "bold"), bg="#11161f", fg=self.colors["text"]).pack(anchor="w", padx=10, pady=(8, 3))
+            desc = (world.description[:90] + "…") if len(world.description) > 90 else (world.description or "Без описания")
+            tk.Label(inner, text=desc, wraplength=240, justify="left", bg="#11161f", fg=self.colors["text_soft"]).pack(anchor="w", padx=10, pady=(0, 10))
+
+            for clickable in (tile, inner, preview):
+                clickable.bind("<Button-1>", lambda _, wid=world.id: self.open_world(wid))
             self.world_card_frame_refs.append(tile)
 
         for c in range(cols):
@@ -481,9 +565,13 @@ class WorldVaultApp:
     def refresh_world_selectors(self):
         worlds = list(self.store.worlds.values())
         options = [f"{w.name} ({w.id})" for w in worlds]
+        search_options = ["(все миры)"] + options
         self._world_combo_map = {w.id: f"{w.name} ({w.id})" for w in worlds}
         self.world_selector["values"] = options
         self.default_world_combo["values"] = ["(не выбрано)"] + options
+        self.search_world_combo["values"] = search_options
+        if not self.search_world_combo.get():
+            self.search_world_combo.set("(все миры)")
 
         if worlds and (not self.current_world_id or self.current_world_id not in self.store.worlds):
             preferred = self.store.settings.get("default_world")
@@ -513,6 +601,18 @@ class WorldVaultApp:
         self.current_card_id = card.id
         self.store.save()
         self.refresh_all_views()
+
+    def pick_card_color(self):
+        if not self.current_card_id or self.current_card_id not in self.store.cards:
+            messagebox.showwarning("Нет карточки", "Сначала выберите карточку")
+            return
+        current = self.store.cards[self.current_card_id].color
+        chosen = colorchooser.askcolor(current, title="Выберите цвет карточки")[1]
+        if chosen:
+            self.store.cards[self.current_card_id].color = chosen
+            self.store.save()
+            self.refresh_cards_list()
+            self.draw_graph()
 
     def _filtered_cards(self) -> List[Card]:
         query = self.search_var.get().strip().lower()
@@ -573,6 +673,57 @@ class WorldVaultApp:
         self.store.save()
         self.refresh_all_views()
 
+    def run_global_search(self):
+        self.search_results.delete(0, "end")
+        query = self.global_search_var.get().strip().lower() if hasattr(self, "global_search_var") else ""
+        tag_filter = self.search_tag_var.get().strip().lower() if hasattr(self, "search_tag_var") else ""
+        world_filter_text = self.search_world_combo.get() if hasattr(self, "search_world_combo") else "(все миры)"
+        allowed_world_id = None
+        if world_filter_text and world_filter_text != "(все миры)":
+            for wid, label in self._world_combo_map.items():
+                if label == world_filter_text:
+                    allowed_world_id = wid
+                    break
+
+        self._search_result_ids = []
+        for card in sorted(self.store.cards.values(), key=lambda c: c.title.lower()):
+            if allowed_world_id and card.world_id != allowed_world_id:
+                continue
+            if tag_filter and not any(tag_filter in t.lower() for t in card.tags):
+                continue
+            hay = f"{card.title} {card.content} {','.join(card.tags)}".lower()
+            if query and query not in hay:
+                continue
+            world_name = self.store.worlds.get(card.world_id).name if card.world_id in self.store.worlds else "Без мира"
+            row = f"{card.title}  |  {world_name}  |  теги: {', '.join(card.tags) if card.tags else '-'}"
+            self.search_results.insert("end", row)
+            self._search_result_ids.append(card.id)
+
+    def jump_to_selected_search_result(self):
+        if not self.search_results.curselection():
+            return
+        idx = self.search_results.curselection()[0]
+        if idx >= len(self._search_result_ids):
+            return
+        cid = self._search_result_ids[idx]
+        card = self.store.cards.get(cid)
+        if not card:
+            return
+        self.current_world_id = card.world_id
+        self.current_card_id = cid
+        self.show_page("Карточки")
+        self.refresh_world_selectors()
+        if self.current_world_id in self._world_combo_map:
+            self.world_selector.set(self._world_combo_map[self.current_world_id])
+        self.on_world_selected()
+        for i, visible_card in enumerate(self._visible_cards):
+            if visible_card.id == cid:
+                self.cards_list.selection_clear(0, "end")
+                self.cards_list.selection_set(i)
+                self.cards_list.see(i)
+                self.load_selected_card_to_editor()
+                break
+
     def add_link(self):
         source = self.source_selector.get()
         target = self.target_selector.get()
@@ -618,9 +769,10 @@ class WorldVaultApp:
         for card in cards:
             x, y = pos[card.id]
             world = self.store.worlds.get(card.world_id)
-            self.graph_canvas.create_oval(x - 62, y - 34, x + 62, y + 34, fill="#222f45", outline="#6d9dff", width=2)
+            node_fill = card.color or "#223049"
+            self.graph_canvas.create_oval(x - 64, y - 36, x + 64, y + 36, fill=node_fill, outline="#6d9dff", width=2)
             self.graph_canvas.create_text(x, y - 8, text=card.title[:16], fill="white", font=("Segoe UI", 9, "bold"))
-            self.graph_canvas.create_text(x, y + 10, text=(world.name if world else "Мир")[:16], fill="#a9bfef", font=("Segoe UI", 8))
+            self.graph_canvas.create_text(x, y + 10, text=(world.name if world else "Мир")[:16], fill="#d2dcf6", font=("Segoe UI", 8))
 
     def remove_selected_world(self):
         if not self.current_world_id:
