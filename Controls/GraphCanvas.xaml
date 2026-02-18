@@ -1,0 +1,8 @@
+<UserControl x:Class="WorldArchive.Controls.GraphCanvas"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#151922">
+    <Grid>
+        <Canvas x:Name="GraphSurface" Background="#151922" />
+    </Grid>
+</UserControl>
