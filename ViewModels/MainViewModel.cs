@@ -57,10 +57,10 @@ public class MainViewModel : ObservableObject
         Cards = new ObservableCollection<CardModel>(_data.Cards.Where(c => _data.Worlds.Any(w => w.Id == c.WorldId)));
 
         NavigateCommand = new RelayCommand(p => CurrentPage = Enum.TryParse<AppPage>(p?.ToString(), out var page) ? page : AppPage.Storage);
-        AddWorldCommand = new RelayCommand(_ => AddWorld(), _ => !string.IsNullOrWhiteSpace(NewWorldName));
+        AddWorldCommand = new RelayCommand(_ => AddWorld());
         PickWorldImageCommand = new RelayCommand(_ => PickWorldImage());
         OpenWorldCommand = new RelayCommand(p => OpenWorld(p as WorldModel));
-        AddCardCommand = new RelayCommand(_ => AddCard(), _ => SelectedWorld != null && !string.IsNullOrWhiteSpace(NewCardTitle));
+        AddCardCommand = new RelayCommand(_ => AddCard());
         SearchCommand = new RelayCommand(_ => RebuildSearch());
         LinkSelectedCardsCommand = new RelayCommand(_ => LinkSelectedCards(), _ => SelectedCard != null);
         SaveCommand = new RelayCommand(_ => Persist());
@@ -179,6 +179,11 @@ public class MainViewModel : ObservableObject
 
     private void AddWorld()
     {
+        if (string.IsNullOrWhiteSpace(NewWorldName))
+        {
+            return;
+        }
+
         string? storedImage = null;
         if (!string.IsNullOrWhiteSpace(NewWorldImagePath) && File.Exists(NewWorldImagePath))
         {
@@ -228,7 +233,7 @@ public class MainViewModel : ObservableObject
 
     private void AddCard()
     {
-        if (SelectedWorld is null)
+        if (SelectedWorld is null || string.IsNullOrWhiteSpace(NewCardTitle))
         {
             return;
         }
