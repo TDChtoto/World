@@ -65,7 +65,6 @@ class DataStore:
         if not self.file_path.exists():
             self.save()
             return
-
         with self.file_path.open("r", encoding="utf-8") as f:
             data = json.load(f)
 
@@ -129,6 +128,8 @@ class WorldVaultApp:
         self._drag_node_id: Optional[str] = None
         self._dragging = False
 
+        self._drag_win = None
+
         self.root.title(APP_TITLE)
         self.root.geometry(self.store.settings.get("window", "1920x1080"))
         self.root.minsize(1280, 760)
@@ -141,7 +142,7 @@ class WorldVaultApp:
 
         self.refresh_all_views()
         if self.store.settings.get("is_maximized"):
-            self.root.state("zoomed")
+            self.toggle_maximize_window()
 
     def _set_windows_app_id(self):
         if os.name == "nt":
@@ -178,21 +179,40 @@ class WorldVaultApp:
         style.configure("Danger.TButton", font=("Segoe UI", 10, "bold"), padding=8, background=self.colors["danger"], foreground="white")
 
     def _styled_entry(self, parent, textvariable=None):
-        return tk.Entry(
-            parent,
-            textvariable=textvariable,
-            bg=self.colors["input_bg"],
-            fg=self.colors["text"],
-            insertbackground=self.colors["text"],
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=self.colors["border"],
-            highlightcolor=self.colors["accent"],
-            font=("Segoe UI", 10),
-        )
+        return tk.Entry(parent, textvariable=textvariable, bg=self.colors["input_bg"], fg=self.colors["text"], insertbackground=self.colors["text"], relief="flat", highlightthickness=1, highlightbackground=self.colors["border"], highlightcolor=self.colors["accent"], font=("Segoe UI", 10))
 
     def _build_layout(self):
-        root_frame = ttk.Frame(self.root, style="Content.TFrame")
+        # custom title bar integrated into app design
+        self.root.overrideredirect(True)
+
+        outer = tk.Frame(self.root, bg=self.colors["border"], highlightthickness=1, highlightbackground=self.colors["border"])
+        outer.pack(fill="both", expand=True)
+
+        title = tk.Frame(outer, bg="#0c0f15", height=38)
+        title.pack(fill="x")
+        title.pack_propagate(False)
+        tk.Label(title, text=APP_TITLE, bg="#0c0f15", fg=self.colors["text_soft"], font=("Segoe UI", 10, "bold")).pack(side="left", padx=12)
+
+        ctl = tk.Frame(title, bg="#0c0f15")
+        ctl.pack(side="right")
+
+        def tbtn(text, cmd, danger=False):
+            b = tk.Label(ctl, text=text, bg="#0c0f15", fg=self.colors["text"], width=5, height=2, font=("Segoe UI", 9))
+            b.bind("<Button-1>", lambda _: cmd())
+            b.bind("<Enter>", lambda _: b.configure(bg=("#ab4254" if danger else "#1f2635")))
+            b.bind("<Leave>", lambda _: b.configure(bg="#0c0f15"))
+            b.pack(side="left")
+
+        tbtn("—", self.minimize_window)
+        tbtn("▢", self.toggle_maximize_window)
+        tbtn("✕", self.on_close, danger=True)
+
+        for w in (title,):
+            w.bind("<ButtonPress-1>", self._start_window_drag)
+            w.bind("<B1-Motion>", self._do_window_drag)
+            w.bind("<Double-Button-1>", lambda _: self.toggle_maximize_window())
+
+        root_frame = ttk.Frame(outer, style="Content.TFrame")
         root_frame.pack(fill="both", expand=True)
 
         self.sidebar = ttk.Frame(root_frame, width=220, style="Sidebar.TFrame")
@@ -230,6 +250,28 @@ class WorldVaultApp:
         self._build_settings_page()
         self.show_page("Хранилище")
 
+    def _start_window_drag(self, event):
+        self._drag_win = (event.x_root, event.y_root)
+
+    def _do_window_drag(self, event):
+        if self.root.state() == "zoomed" or not self._drag_win:
+            return
+        dx = event.x_root - self._drag_win[0]
+        dy = event.y_root - self._drag_win[1]
+        self.root.geometry(f"+{self.root.winfo_x() + dx}+{self.root.winfo_y() + dy}")
+        self._drag_win = (event.x_root, event.y_root)
+
+    def minimize_window(self):
+        self.root.overrideredirect(False)
+        self.root.iconify()
+        self.root.after(100, lambda: self.root.overrideredirect(True))
+
+    def toggle_maximize_window(self):
+        if self.root.state() == "zoomed":
+            self.root.state("normal")
+        else:
+            self.root.state("zoomed")
+
     def show_page(self, page_name: str):
         for frame in self.pages.values():
             frame.pack_forget()
@@ -243,7 +285,7 @@ class WorldVaultApp:
         top.pack(fill="x", pady=(0, 10))
         ttk.Button(top, text="+ Новый мир", style="Accent.TButton", command=self.create_world).pack(side="left")
         ttk.Button(top, text="Редактировать", command=self.edit_current_world).pack(side="left", padx=8)
-        ttk.Button(top, text="Удалить", style="Danger.TButton", command=self.remove_selected_world).pack(side="left")
+        ttk.Button(top, text="Удалить", style="Danger.TButton", command=self.choose_delete_target).pack(side="left")
 
         self.storage_canvas = tk.Canvas(frame, bg=self.colors["bg"], highlightthickness=0)
         self.storage_canvas.pack(fill="both", expand=True)
@@ -264,7 +306,7 @@ class WorldVaultApp:
 
         ttk.Button(top, text="+ Карточка", style="Accent.TButton", command=self.create_card).pack(side="left")
         ttk.Button(top, text="Цвет", command=self.pick_card_color).pack(side="left", padx=8)
-        ttk.Button(top, text="Удалить", style="Danger.TButton", command=self.delete_selected_card).pack(side="left", padx=8)
+        ttk.Button(top, text="Удалить", style="Danger.TButton", command=self.choose_delete_target).pack(side="left", padx=8)
 
         self.search_var = tk.StringVar()
         self.cards_search = self._styled_entry(top, self.search_var)
@@ -386,7 +428,7 @@ class WorldVaultApp:
     def _bind_hotkeys(self):
         self.root.bind_all("<Control-s>", lambda _: self.save_card_from_editor())
         self.root.bind_all("<Control-n>", lambda _: self.create_card())
-        self.root.bind_all("<Delete>", lambda _: self.delete_selected_card())
+        self.root.bind_all("<Delete>", lambda _: self.choose_delete_target())
 
     def refresh_all_views(self):
         self.refresh_world_grid()
@@ -396,19 +438,53 @@ class WorldVaultApp:
         self.run_global_search()
         self.draw_graph()
 
+    def choose_delete_target(self):
+        d = tk.Toplevel(self.root)
+        d.title("Удаление")
+        d.geometry("380x190")
+        d.transient(self.root)
+        d.grab_set()
+        d.configure(bg=self.colors["panel"])
+
+        choice = tk.StringVar(value="card")
+        ttk.Label(d, text="Что удалить?").pack(anchor="w", padx=14, pady=(14, 8))
+
+        rb1 = ttk.Radiobutton(d, text="Текущую карточку", value="card", variable=choice)
+        rb1.pack(anchor="w", padx=14)
+        rb2 = ttk.Radiobutton(d, text="Текущий мир", value="world", variable=choice)
+        rb2.pack(anchor="w", padx=14, pady=(6, 0))
+
+        def confirm():
+            if choice.get() == "card":
+                self.delete_selected_card()
+            else:
+                self.remove_selected_world()
+            d.destroy()
+
+        row = ttk.Frame(d)
+        row.pack(fill="x", padx=14, pady=(16, 10))
+        ttk.Button(row, text="Удалить", style="Danger.TButton", command=confirm).pack(side="left")
+        ttk.Button(row, text="Отмена", command=d.destroy).pack(side="left", padx=8)
+
     def _card_name_dialog(self, initial: str = "Новая карточка") -> Optional[str]:
         d = tk.Toplevel(self.root)
         d.title("Новая карточка")
-        d.geometry("420x140")
+        d.geometry("460x200")
         d.transient(self.root)
         d.grab_set()
+        d.configure(bg=self.colors["panel"])
 
+        wrap = tk.Frame(d, bg=self.colors["panel_alt"])
+        wrap.pack(fill="both", expand=True, padx=14, pady=14)
+
+        tk.Label(wrap, text="Введите название карточки", bg=self.colors["panel_alt"], fg=self.colors["text"], font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(12, 8))
         value = tk.StringVar(value=initial)
-        ttk.Label(d, text="Введите название карточки").pack(anchor="w", padx=14, pady=(14, 4))
-        e = self._styled_entry(d, value)
-        e.pack(fill="x", padx=14)
+        e = self._styled_entry(wrap, value)
+        e.pack(fill="x", padx=12)
         e.focus_set()
         e.select_range(0, "end")
+
+        tk.Label(wrap, text="Нажмите Enter для быстрого создания", bg=self.colors["panel_alt"], fg=self.colors["text_soft"]).pack(anchor="w", padx=12, pady=(8, 0))
 
         out = {"name": None}
 
@@ -418,8 +494,12 @@ class WorldVaultApp:
                 out["name"] = v
                 d.destroy()
 
-        ttk.Button(d, text="Создать", style="Accent.TButton", command=ok).pack(fill="x", padx=14, pady=(10, 14))
+        row = ttk.Frame(wrap)
+        row.pack(fill="x", padx=12, pady=(12, 12))
+        ttk.Button(row, text="Создать", style="Accent.TButton", command=ok).pack(side="left")
+        ttk.Button(row, text="Отмена", command=d.destroy).pack(side="left", padx=8)
         e.bind("<Return>", lambda _: ok())
+
         d.wait_window()
         return out["name"]
 
@@ -471,13 +551,7 @@ class WorldVaultApp:
                 return
             world_id = world.id if world else self.store.next_id("world")
             saved_image = self.store.persist_image(image_var.get().strip()) if image_var.get().strip() else (world.image_path if world else "")
-            self.store.worlds[world_id] = World(
-                id=world_id,
-                name=name,
-                description=desc.get("1.0", "end").strip(),
-                image_path=saved_image,
-                color=color_var.get() or DEFAULT_WORLD_COLOR,
-            )
+            self.store.worlds[world_id] = World(id=world_id, name=name, description=desc.get("1.0", "end").strip(), image_path=saved_image, color=color_var.get() or DEFAULT_WORLD_COLOR)
             self.current_world_id = world_id
             self.store.save()
             d.destroy()
@@ -527,7 +601,6 @@ class WorldVaultApp:
         self.world_selector["values"] = options
         self.default_world_combo["values"] = ["(не выбрано)"] + options
         self.search_world_combo["values"] = ["(все миры)"] + options
-
         if not self.search_world_combo.get():
             self.search_world_combo.set("(все миры)")
 
@@ -568,7 +641,6 @@ class WorldVaultApp:
         self.current_card_id = cid
         self.store.save()
         self.refresh_all_views()
-
         for i, card in enumerate(self._visible_cards):
             if card.id == cid:
                 self.cards_list.selection_clear(0, "end")
@@ -693,9 +765,7 @@ class WorldVaultApp:
         relation = self.relation_var.get().strip() or "Связь"
         source_id = next((cid for cid, text in self._card_combo_map.items() if text == source), None)
         target_id = next((cid for cid, text in self._card_combo_map.items() if text == target), None)
-        if not source_id or not target_id:
-            return
-        if source_id == target_id:
+        if not source_id or not target_id or source_id == target_id:
             return
         self.store.links.append(Link(source_id, target_id, relation))
         self.store.save()
@@ -731,7 +801,6 @@ class WorldVaultApp:
         if not cards:
             self.graph_canvas.create_text(18, 18, text="Нет карточек для графа", fill=self.colors["text_soft"], anchor="nw")
             return
-
         width = max(self.graph_canvas.winfo_width(), 1000)
         height = max(self.graph_canvas.winfo_height(), 620)
         self._initialize_graph_positions(width, height)
@@ -772,7 +841,6 @@ class WorldVaultApp:
             return
         self._dragging = True
         self._mouse_down = (event.x, event.y)
-
         if self._drag_node_id and self._drag_node_id in self.graph_positions:
             self.graph_positions[self._drag_node_id] = [event.x, event.y]
         else:
@@ -784,7 +852,6 @@ class WorldVaultApp:
         self.draw_graph()
 
     def on_graph_release(self, event):
-        # click without drag -> open card, drag -> only move node/pan
         if not self._dragging:
             node_id = self._node_id_at(event.x, event.y)
             if node_id and node_id in self.store.cards:
@@ -868,7 +935,13 @@ def apply_windows_dpi_awareness():
 def main():
     apply_windows_dpi_awareness()
     root = tk.Tk()
-    WorldVaultApp(root)
+    app = WorldVaultApp(root)
+    # avoid secondary python taskbar entry when running script by hiding console app window in windows
+    if os.name == "nt":
+        try:
+            ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), 0)
+        except Exception:
+            pass
     root.mainloop()
 
 
