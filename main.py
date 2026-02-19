@@ -219,6 +219,11 @@ class WorldVaultApp:
         self._build_settings_page()
         self.show_page("Хранилище")
 
+    def show_page(self, page_name: str):
+        for frame in self.pages.values():
+            frame.pack_forget()
+        self.pages[page_name].pack(fill="both", expand=True)
+
     def _build_storage_page(self):
         frame = ttk.Frame(self.page_container, style="Content.TFrame")
         self.pages["Хранилище"] = frame
