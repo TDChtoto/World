@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.types import BotCommand
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -40,6 +41,16 @@ async def main() -> None:
     dp.include_router(common.router)
     dp.include_router(profile.router)
     dp.include_router(search.router)
+
+    await bot.set_my_commands(
+        [
+            BotCommand(command="start", description="Открыть Makondo Search"),
+            BotCommand(command="menu", description="Главное меню"),
+            BotCommand(command="profile", description="Моя анкета"),
+            BotCommand(command="search", description="Найти людей"),
+            BotCommand(command="cancel", description="Отменить заполнение анкеты"),
+        ]
+    )
 
     logging.getLogger(__name__).info("Makondo Search bot started")
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())

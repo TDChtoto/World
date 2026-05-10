@@ -1,48 +1,33 @@
 from __future__ import annotations
 
 import logging
+from html import escape
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import CallbackQuery
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, Message
 
 from database.db import Database
 from handlers.texts import REQUEST_LABELS, contact_line, format_match_card, format_profile
-from keyboards.search import request_decision_keyboard, result_card_keyboard
+from keyboards.reply import SEARCH_BUTTON, main_reply_keyboard
+from keyboards.search import reputation_keyboard, request_decision_keyboard, result_card_keyboard
 from matchmaking.service import find_matches
 
 router = Router(name="search")
 logger = logging.getLogger(__name__)
 
 
+@router.message(Command("search"))
+@router.message(F.text == SEARCH_BUTTON)
+async def start_search_message(message: Message, db: Database) -> None:
+    await _send_search_results(message, db)
+
+
 @router.callback_query(F.data == "search:start")
 async def start_search(callback: CallbackQuery, db: Database) -> None:
-    profile = await db.get_user(callback.from_user.id)
-    if not profile:
-        await callback.message.edit_text(
-            "Чтобы найти людей, сначала нужна ваша анкета. Нажмите «Создать анкету» в меню ✨"
-        )
-        await callback.answer()
-        return
-
-    candidates = await db.list_users_except(callback.from_user.id)
-    matches = find_matches(profile, candidates)
-    if not matches:
-        await callback.message.edit_text(
-            "Пока не нашлось подходящих анкет. Загляните позже — Makondo будет расти 🌱"
-        )
-        await callback.answer()
-        return
-
-    await callback.message.edit_text(
-        f"Нашлось анкет: <b>{len(matches)}</b>. Показываю лучшие совпадения по тегам и размеру аудитории ✦"
-    )
-    for index, match in enumerate(matches, start=1):
-        await callback.message.answer(
-            format_match_card(match, index, len(matches)),
-            reply_markup=result_card_keyboard(match.telegram_id),
-        )
-    await callback.answer(f"Нашлось анкет: {len(matches)}")
+    await _send_search_results(callback.message, db, user_id=callback.from_user.id)
+    await callback.answer()
 
 
 @router.callback_query(F.data == "search:skip")
@@ -64,15 +49,18 @@ async def create_collaboration_request(callback: CallbackQuery, db: Database) ->
     label = REQUEST_LABELS[request_type]
     await callback.answer("Запрос отправлен ✨", show_alert=False)
     await callback.message.answer(
-        f"Запрос на {label} отправлен каналу <b>{receiver.channel_name}</b>."
+        f"Запрос на {label} отправлен каналу <b>{escape(receiver.channel_name)}</b>.\n"
+        "Личные контакты будут раскрыты только после взаимного согласия."
     )
 
     try:
+        reputation = await db.get_reputation(sender.telegram_id)
         await callback.bot.send_message(
             receiver.telegram_id,
             "<b>Новый запрос в Makondo Search</b>\n\n"
-            f"Канал <b>{sender.channel_name}</b> хочет предложить: {label}.\n\n"
-            f"{format_profile(sender, 'Кто отправил запрос')}",
+            f"Канал <b>{escape(sender.channel_name)}</b> хочет предложить: {label}.\n"
+            "Личные контакты отправителя скрыты до вашего согласия.\n\n"
+            f"{format_profile(sender, 'Кто отправил запрос', reputation=reputation)}",
             reply_markup=request_decision_keyboard(request_id),
         )
     except (TelegramForbiddenError, TelegramBadRequest) as exc:
@@ -102,7 +90,7 @@ async def decide_request(callback: CallbackQuery, db: Database) -> None:
     if action == "decline":
         await db.update_request_status(request.id, "declined")
         await callback.message.edit_text("Запрос отклонён. Спасибо, что ответили бережно.")
-        await callback.bot.send_message(sender.telegram_id, f"Канал <b>{receiver.channel_name}</b> отклонил ваш запрос.")
+        await callback.bot.send_message(sender.telegram_id, f"Канал <b>{escape(receiver.channel_name)}</b> отклонил ваш запрос.")
         await callback.answer()
         return
 
@@ -112,7 +100,7 @@ async def decide_request(callback: CallbackQuery, db: Database) -> None:
     sender_contacts = contact_line(sender)
 
     await callback.message.edit_text(
-        f"Вы приняли запрос на {label}. Контакты отправлены обеим сторонам ✨\n\n{sender_contacts}"
+        f"Вы приняли запрос на {label}. Теперь личные контакты раскрыты обеим сторонам ✨\n\n{sender_contacts}"
     )
     await callback.bot.send_message(
         sender.telegram_id,
@@ -122,4 +110,69 @@ async def decide_request(callback: CallbackQuery, db: Database) -> None:
         receiver.telegram_id,
         f"<b>Ваши контакты для связи:</b>\n{sender_contacts}",
     )
+    await callback.bot.send_message(
+        sender.telegram_id,
+        "После коллаборации оцените опыт — это формирует репутацию в Makondo Search.",
+        reply_markup=reputation_keyboard(request.id, receiver.telegram_id),
+    )
+    await callback.bot.send_message(
+        receiver.telegram_id,
+        "После коллаборации оцените опыт — это формирует репутацию в Makondo Search.",
+        reply_markup=reputation_keyboard(request.id, sender.telegram_id),
+    )
     await callback.answer("Готово")
+
+
+@router.callback_query(F.data.startswith("reputation:like:") | F.data.startswith("reputation:dislike:"))
+async def vote_reputation(callback: CallbackQuery, db: Database) -> None:
+    _, action, request_raw, target_raw = callback.data.split(":")
+    value = 1 if action == "like" else -1
+    ok = await db.add_reputation_vote(
+        request_id=int(request_raw),
+        voter_id=callback.from_user.id,
+        target_id=int(target_raw),
+        value=value,
+    )
+    if not ok:
+        await callback.answer("Оценку можно оставить только по принятой коллаборации.", show_alert=True)
+        return
+
+    target = await db.get_user(int(target_raw))
+    stats = await db.get_reputation(int(target_raw))
+    label = "лайк" if value == 1 else "дизлайк"
+    await callback.message.edit_text(
+        f"Спасибо! Вы поставили {label} каналу <b>{escape(target.channel_name) if target else 'партнёра'}</b>.\n"
+        f"Текущая репутация: 👍 {stats[0]} / 👎 {stats[1]}"
+    )
+    await callback.answer("Репутация обновлена")
+
+
+async def _send_search_results(message: Message, db: Database, user_id: int | None = None) -> None:
+    telegram_id = user_id or message.from_user.id
+    profile = await db.get_user(telegram_id)
+    if not profile:
+        await message.answer(
+            "Чтобы найти людей, сначала нужна ваша анкета. Нажмите «Создать анкету» на нижней панели ✨",
+            reply_markup=main_reply_keyboard(has_profile=False),
+        )
+        return
+
+    candidates = await db.list_users_except(telegram_id)
+    matches = find_matches(profile, candidates)
+    if not matches:
+        await message.answer(
+            "Пока не нашлось подходящих анкет. Загляните позже — Makondo будет расти 🌱",
+            reply_markup=main_reply_keyboard(has_profile=True),
+        )
+        return
+
+    await message.answer(
+        f"Нашлось анкет: <b>{len(matches)}</b>. Показываю лучшие совпадения по тегам и размеру аудитории ✦\n\n"
+        "Личные контакты пользователей скрыты до взаимного согласия."
+    )
+    for index, match in enumerate(matches, start=1):
+        reputation = await db.get_reputation(match.telegram_id)
+        await message.answer(
+            format_match_card(match, index, len(matches), reputation=reputation),
+            reply_markup=result_card_keyboard(match.telegram_id),
+        )

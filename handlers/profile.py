@@ -3,13 +3,15 @@ from __future__ import annotations
 import re
 
 from aiogram import F, Router
+from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 
 from database.db import Database
 from database.models import UserProfile
 from handlers.texts import format_profile
 from keyboards.main import back_cancel_keyboard, content_type_keyboard, profile_keyboard
+from keyboards.reply import CREATE_PROFILE_BUTTON, EDIT_PROFILE_BUTTON, PROFILE_BUTTON, main_reply_keyboard
 from states.profile import ProfileForm
 
 router = Router(name="profile")
@@ -35,36 +37,44 @@ PROMPTS = {
 }
 
 
+@router.message(Command("profile"))
+@router.message(F.text == PROFILE_BUTTON)
+async def show_profile_message(message: Message, db: Database) -> None:
+    await _send_profile(message, message.from_user.id, db)
+
+
 @router.callback_query(F.data == "profile:show")
 async def show_profile(callback: CallbackQuery, db: Database) -> None:
     profile = await db.get_user(callback.from_user.id)
     if not profile:
-        await callback.message.edit_text(
+        await callback.message.answer(
             "Пока анкеты нет. Давайте создадим её — это займёт пару минут ✨",
-            reply_markup=profile_keyboard(),
+            reply_markup=main_reply_keyboard(has_profile=False),
         )
         await callback.answer()
         return
 
-    await callback.message.edit_text(format_profile(profile, "🪪 Моя анкета"), reply_markup=profile_keyboard())
+    reputation = await db.get_reputation(profile.telegram_id)
+    await callback.message.edit_text(
+        format_profile(profile, "🪪 Моя анкета", show_private=True, reputation=reputation),
+        reply_markup=profile_keyboard(),
+    )
     await callback.answer()
+
+
+@router.message(F.text.in_({CREATE_PROFILE_BUTTON, EDIT_PROFILE_BUTTON}))
+async def start_profile_form_message(message: Message, state: FSMContext, db: Database) -> None:
+    await _start_profile_form_from_message(message, state, db)
 
 
 @router.callback_query(F.data == "profile:edit")
 async def start_profile_form(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
-    profile = await db.get_user(callback.from_user.id)
-    if profile:
-        await state.update_data(
-            channel_name=profile.channel_name,
-            channel_link=profile.channel_link,
-            description=profile.description,
-            subscribers=profile.subscribers,
-            tags=profile.tags,
-            content_type=profile.content_type,
-            art_examples=profile.art_examples,
-        )
-    await state.set_state(ProfileForm.channel_name)
-    await callback.message.edit_text(
+    await callback.message.answer(
+        "На время заполнения анкеты убираю нижнюю панель, чтобы удобнее вводить текст.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await _prepare_profile_form(callback.from_user.id, callback.from_user.username, state, db)
+    await callback.message.answer(
         "<b>Создание анкеты Makondo</b>\n\n"
         "Можно в любой момент нажать «Назад» или написать /cancel.\n\n"
         f"{PROMPTS[ProfileForm.channel_name.state]}",
@@ -74,14 +84,18 @@ async def start_profile_form(callback: CallbackQuery, state: FSMContext, db: Dat
 
 
 @router.callback_query(F.data == "form:cancel")
-async def cancel_form(callback: CallbackQuery, state: FSMContext) -> None:
+async def cancel_form(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
     await state.clear()
-    await callback.message.edit_text("Заполнение анкеты отменено. Нажмите /menu, чтобы открыть главное меню.")
+    profile = await db.get_user(callback.from_user.id)
+    await callback.message.answer(
+        "Заполнение анкеты отменено. Возвращаю нижнюю панель меню.",
+        reply_markup=main_reply_keyboard(has_profile=profile is not None),
+    )
     await callback.answer()
 
 
 @router.callback_query(F.data == "form:back")
-async def back_form(callback: CallbackQuery, state: FSMContext) -> None:
+async def back_form(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
     current = await state.get_state()
     if current not in [state_item.state for state_item in STATE_ORDER]:
         await callback.answer("Некуда возвращаться", show_alert=False)
@@ -89,7 +103,11 @@ async def back_form(callback: CallbackQuery, state: FSMContext) -> None:
     index = [state_item.state for state_item in STATE_ORDER].index(current)
     if index == 0:
         await state.clear()
-        await callback.message.edit_text("Заполнение анкеты закрыто. Нажмите /menu, чтобы вернуться в меню.")
+        profile = await db.get_user(callback.from_user.id)
+        await callback.message.answer(
+            "Заполнение анкеты закрыто. Возвращаю главное меню.",
+            reply_markup=main_reply_keyboard(has_profile=profile is not None),
+        )
         await callback.answer()
         return
 
@@ -194,10 +212,59 @@ async def process_art_examples(message: Message, state: FSMContext, db: Database
     )
     await db.upsert_user(profile)
     await state.clear()
+    reputation = await db.get_reputation(profile.telegram_id)
     await message.answer(
-        "Готово! Анкета сохранена и уже участвует в поиске ✨\n\n" + format_profile(profile, "🪪 Моя анкета"),
+        "Готово! Анкета сохранена и уже участвует в поиске ✨\n\n"
+        + format_profile(profile, "🪪 Моя анкета", show_private=True, reputation=reputation),
         reply_markup=profile_keyboard(),
     )
+    await message.answer("Нижняя панель снова доступна.", reply_markup=main_reply_keyboard(has_profile=True))
+
+
+async def _send_profile(message: Message, telegram_id: int, db: Database) -> None:
+    profile = await db.get_user(telegram_id)
+    if not profile:
+        await message.answer(
+            "Пока анкеты нет. Нажмите «Создать анкету» на нижней панели — это займёт пару минут ✨",
+            reply_markup=main_reply_keyboard(has_profile=False),
+        )
+        return
+
+    reputation = await db.get_reputation(profile.telegram_id)
+    await message.answer(
+        format_profile(profile, "🪪 Моя анкета", show_private=True, reputation=reputation),
+        reply_markup=profile_keyboard(),
+    )
+
+
+async def _start_profile_form_from_message(message: Message, state: FSMContext, db: Database) -> None:
+    await message.answer(
+        "На время заполнения анкеты убираю нижнюю панель, чтобы удобнее вводить текст.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await _prepare_profile_form(message.from_user.id, message.from_user.username, state, db)
+    await message.answer(
+        "<b>Создание анкеты Makondo</b>\n\n"
+        "Можно в любой момент нажать «Назад» или написать /cancel.\n\n"
+        f"{PROMPTS[ProfileForm.channel_name.state]}",
+        reply_markup=back_cancel_keyboard(),
+    )
+
+
+async def _prepare_profile_form(telegram_id: int, username: str | None, state: FSMContext, db: Database) -> None:
+    profile = await db.get_user(telegram_id)
+    if profile:
+        await state.update_data(
+            channel_name=profile.channel_name,
+            channel_link=profile.channel_link,
+            description=profile.description,
+            subscribers=profile.subscribers,
+            tags=profile.tags,
+            content_type=profile.content_type,
+            art_examples=profile.art_examples,
+        )
+    await state.update_data(username=username)
+    await state.set_state(ProfileForm.channel_name)
 
 
 def _clean_text(text: str | None) -> str:

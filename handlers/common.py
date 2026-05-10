@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from database.db import Database
-from keyboards.main import main_menu_keyboard
+from keyboards.reply import BACK_TO_MENU_BUTTON, main_reply_keyboard
 
 router = Router(name="common")
 
@@ -15,9 +15,9 @@ async def send_main_menu(message: Message, db: Database) -> None:
     profile = await db.get_user(message.from_user.id)
     await message.answer(
         "<b>Makondo Search</b> — уютный поиск арт-партнёров в Telegram.\n\n"
-        "Здесь можно найти каналы для взаимопиара, взаимной активности и коллабораций.\n"
-        "Выберите действие ниже ✦",
-        reply_markup=main_menu_keyboard(has_profile=profile is not None),
+        "Нижняя панель всегда под рукой: можно открыть анкету, запустить поиск или вернуться в меню.\n"
+        "А список главных команд доступен через кнопку команд рядом с полем ввода ✦",
+        reply_markup=main_reply_keyboard(has_profile=profile is not None),
     )
 
 
@@ -27,6 +27,7 @@ async def start(message: Message, db: Database) -> None:
 
 
 @router.message(Command("menu"))
+@router.message(F.text == BACK_TO_MENU_BUTTON)
 async def menu(message: Message, db: Database) -> None:
     await send_main_menu(message, db)
 
@@ -46,9 +47,9 @@ async def cancel(message: Message, state: FSMContext, db: Database) -> None:
 async def menu_callback(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
     await state.clear()
     profile = await db.get_user(callback.from_user.id)
-    await callback.message.edit_text(
+    await callback.message.answer(
         "<b>Makondo Search</b>\n\n"
         "Выберите, что хочется сделать сегодня: найти арт-союзников или обновить анкету ✦",
-        reply_markup=main_menu_keyboard(has_profile=profile is not None),
+        reply_markup=main_reply_keyboard(has_profile=profile is not None),
     )
     await callback.answer()

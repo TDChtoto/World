@@ -71,6 +71,29 @@ class Database:
                 ON users(subscribers)
                 """
             )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS reputation_votes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    request_id INTEGER NOT NULL,
+                    voter_id INTEGER NOT NULL,
+                    target_id INTEGER NOT NULL,
+                    value INTEGER NOT NULL CHECK (value IN (-1, 1)),
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(request_id, voter_id, target_id),
+                    FOREIGN KEY(request_id) REFERENCES requests(id) ON DELETE CASCADE,
+                    FOREIGN KEY(voter_id) REFERENCES users(telegram_id) ON DELETE CASCADE,
+                    FOREIGN KEY(target_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_reputation_target
+                ON reputation_votes(target_id, value)
+                """
+            )
             await db.commit()
         logger.info("Database initialized at %s", self.path)
 
@@ -144,6 +167,53 @@ class Database:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, request_id))
             await db.commit()
+
+    async def add_reputation_vote(self, request_id: int, voter_id: int, target_id: int, value: int) -> bool:
+        """Create or update a reputation vote after an accepted collaboration.
+
+        Returns False when the request is not accepted or the vote is not between
+        the two request participants.
+        """
+        if value not in (-1, 1):
+            return False
+
+        request = await self.get_request(request_id)
+        if not request or request.status != "accepted":
+            return False
+
+        participants = {request.sender_id, request.receiver_id}
+        if voter_id not in participants or target_id not in participants or voter_id == target_id:
+            return False
+
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO reputation_votes(request_id, voter_id, target_id, value)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(request_id, voter_id, target_id) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (request_id, voter_id, target_id, value),
+            )
+            await db.commit()
+        return True
+
+    async def get_reputation(self, telegram_id: int) -> tuple[int, int]:
+        """Return likes and dislikes for a user profile."""
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN value = 1 THEN 1 ELSE 0 END), 0) AS likes,
+                    COALESCE(SUM(CASE WHEN value = -1 THEN 1 ELSE 0 END), 0) AS dislikes
+                FROM reputation_votes
+                WHERE target_id = ?
+                """,
+                (telegram_id,),
+            )
+            row = await cursor.fetchone()
+            return int(row[0]), int(row[1])
 
     @staticmethod
     def normalize_tags(tags: Iterable[str] | str) -> str:

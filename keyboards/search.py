@@ -18,3 +18,11 @@ def request_decision_keyboard(request_id: int) -> InlineKeyboardMarkup:
     builder.button(text="❌ Отклонить", callback_data=f"request:decline:{request_id}")
     builder.adjust(2)
     return builder.as_markup()
+
+
+def reputation_keyboard(request_id: int, target_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="👍 Всё прошло отлично", callback_data=f"reputation:like:{request_id}:{target_id}")
+    builder.button(text="👎 Был неприятный опыт", callback_data=f"reputation:dislike:{request_id}:{target_id}")
+    builder.adjust(1)
+    return builder.as_markup()
