@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Iterable
+
+import aiosqlite
+
+from database.models import CollaborationRequest, UserProfile
+
+logger = logging.getLogger(__name__)
+
+
+class Database:
+    """SQLite repository layer.
+
+    The public methods deliberately hide SQL details from handlers so the storage
+    can be replaced by PostgreSQL later with minimal changes in business logic.
+    """
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    async def init(self) -> None:
+        db_path = Path(self.path)
+        if db_path.parent != Path("."):
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("PRAGMA foreign_keys = ON")
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    telegram_id INTEGER PRIMARY KEY,
+                    username TEXT,
+                    channel_name TEXT NOT NULL,
+                    channel_link TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    subscribers INTEGER NOT NULL CHECK (subscribers >= 0),
+                    tags TEXT NOT NULL,
+                    content_type TEXT NOT NULL CHECK (content_type IN ('SFW', 'NSFW')),
+                    art_examples TEXT NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sender_id INTEGER NOT NULL,
+                    receiver_id INTEGER NOT NULL,
+                    request_type TEXT NOT NULL CHECK (request_type IN ('promo', 'activity')),
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(sender_id) REFERENCES users(telegram_id) ON DELETE CASCADE,
+                    FOREIGN KEY(receiver_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_requests_receiver_status
+                ON requests(receiver_id, status)
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_users_subscribers
+                ON users(subscribers)
+                """
+            )
+            await db.commit()
+        logger.info("Database initialized at %s", self.path)
+
+    async def upsert_user(self, profile: UserProfile) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO users (
+                    telegram_id, username, channel_name, channel_link, description,
+                    subscribers, tags, content_type, art_examples
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(telegram_id) DO UPDATE SET
+                    username = excluded.username,
+                    channel_name = excluded.channel_name,
+                    channel_link = excluded.channel_link,
+                    description = excluded.description,
+                    subscribers = excluded.subscribers,
+                    tags = excluded.tags,
+                    content_type = excluded.content_type,
+                    art_examples = excluded.art_examples,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    profile.telegram_id,
+                    profile.username,
+                    profile.channel_name,
+                    profile.channel_link,
+                    profile.description,
+                    profile.subscribers,
+                    profile.tags,
+                    profile.content_type,
+                    profile.art_examples,
+                ),
+            )
+            await db.commit()
+
+    async def get_user(self, telegram_id: int) -> UserProfile | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("SELECT * FROM users WHERE telegram_id = ?", (telegram_id,))
+            row = await cursor.fetchone()
+            return self._row_to_profile(row) if row else None
+
+    async def list_users_except(self, telegram_id: int) -> list[UserProfile]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("SELECT * FROM users WHERE telegram_id != ?", (telegram_id,))
+            rows = await cursor.fetchall()
+            return [self._row_to_profile(row) for row in rows]
+
+    async def create_request(self, sender_id: int, receiver_id: int, request_type: str) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                INSERT INTO requests(sender_id, receiver_id, request_type)
+                VALUES (?, ?, ?)
+                """,
+                (sender_id, receiver_id, request_type),
+            )
+            await db.commit()
+            return int(cursor.lastrowid)
+
+    async def get_request(self, request_id: int) -> CollaborationRequest | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute("SELECT * FROM requests WHERE id = ?", (request_id,))
+            row = await cursor.fetchone()
+            return self._row_to_request(row) if row else None
+
+    async def update_request_status(self, request_id: int, status: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, request_id))
+            await db.commit()
+
+    @staticmethod
+    def normalize_tags(tags: Iterable[str] | str) -> str:
+        raw_tags = tags.split(",") if isinstance(tags, str) else tags
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for tag in raw_tags:
+            value = tag.strip().lower().lstrip("#")
+            if value and value not in seen:
+                cleaned.append(value)
+                seen.add(value)
+        return ", ".join(cleaned)
+
+    @staticmethod
+    def _row_to_profile(row: aiosqlite.Row) -> UserProfile:
+        return UserProfile(
+            telegram_id=row["telegram_id"],
+            username=row["username"],
+            channel_name=row["channel_name"],
+            channel_link=row["channel_link"],
+            description=row["description"],
+            subscribers=row["subscribers"],
+            tags=row["tags"],
+            content_type=row["content_type"],
+            art_examples=row["art_examples"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    @staticmethod
+    def _row_to_request(row: aiosqlite.Row) -> CollaborationRequest:
+        return CollaborationRequest(
+            id=row["id"],
+            sender_id=row["sender_id"],
+            receiver_id=row["receiver_id"],
+            request_type=row["request_type"],
+            status=row["status"],
+            created_at=row["created_at"],
+        )
