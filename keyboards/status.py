@@ -19,10 +19,12 @@ def status_label(status: str | None) -> str:
     return STATUS_OPTIONS.get(status or DEFAULT_STATUS, STATUS_OPTIONS[DEFAULT_STATUS])
 
 
-def status_keyboard(prefix: str) -> InlineKeyboardMarkup:
+def status_keyboard(prefix: str, allow_keep: bool = False) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for key, label in STATUS_OPTIONS.items():
         builder.button(text=label, callback_data=f"{prefix}:{key}")
+    if allow_keep:
+        builder.button(text="⏭ Оставить текущее", callback_data="form:keep")
     builder.button(text="⬅️ Назад", callback_data="form:back" if prefix == "form:status" else "profile:show")
     builder.adjust(1)
     return builder.as_markup()

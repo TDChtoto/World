@@ -24,8 +24,9 @@ def find_matches(profile: UserProfile, candidates: list[UserProfile], limit: int
         distance = abs(profile.subscribers - candidate.subscribers) / max_audience
         audience_score = 1 - distance
         status_score = 2.5 if candidate.status == source_status else 0
+        supporter_score = 0.15 if candidate.donation_total > 0 else 0
         # Higher total score first; stable tie-breaker by larger audience.
-        return (common_tags * 3 + status_score + audience_score, candidate.subscribers)
+        return (common_tags * 3 + status_score + audience_score + supporter_score, candidate.subscribers)
 
     ranked = sorted(filtered, key=score, reverse=True)
     return ranked[:limit]

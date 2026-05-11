@@ -47,9 +47,9 @@ async def cancel(message: Message, state: FSMContext, db: Database) -> None:
 async def menu_callback(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
     await state.clear()
     profile = await db.get_user(callback.from_user.id)
-    await callback.message.answer(
+    await callback.message.edit_text(
         "<b>Makondo Search</b>\n\n"
-        "Выберите, что хочется сделать сегодня: найти арт-союзников или обновить анкету ✦",
-        reply_markup=main_reply_keyboard(has_profile=profile is not None),
+        "Выберите, что хочется сделать сегодня: найти арт-союзников или обновить анкету ✦"
     )
+    await callback.message.answer("Нижняя панель обновлена.", reply_markup=main_reply_keyboard(has_profile=profile is not None))
     await callback.answer()

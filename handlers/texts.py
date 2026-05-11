@@ -8,11 +8,18 @@ from keyboards.status import status_label
 REQUEST_LABELS = {
     "promo": "📢 взаимопиар",
     "activity": "❤️ взаимная активность",
+    "collab": "🤝 коллаборация",
 }
 
 
 def format_subscribers(value: int) -> str:
     return f"{value:,}".replace(",", " ")
+
+
+def format_supporter_badge(profile: UserProfile) -> str:
+    if profile.donation_total <= 0:
+        return ""
+    return "<b>✦</b> Поддерживает Makondo Search\n"
 
 
 def format_reputation(stats: tuple[int, int] | None) -> str:
@@ -50,6 +57,7 @@ def format_profile(
         f"<b>🌊 Аудитория:</b> {format_subscribers(profile.subscribers)} подписчиков\n"
         f"<b>🌓 Контент:</b> {escape(profile.content_type)}\n"
         f"<b>🎯 Статус:</b> {escape(status_label(profile.status))}\n"
+        f"{format_supporter_badge(profile)}"
         f"{format_reputation(reputation)}"
         f"<b>🏷 Теги:</b> {escape(profile.tags)}\n\n"
         f"<b>Описание</b>\n{escape(profile.description)}\n\n"

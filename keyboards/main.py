@@ -30,19 +30,27 @@ def delete_profile_keyboard() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def content_type_keyboard() -> InlineKeyboardMarkup:
+def content_type_keyboard(allow_keep: bool = False) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="🌿 SFW", callback_data="form:content:SFW")
     builder.button(text="🌙 NSFW", callback_data="form:content:NSFW")
+    if allow_keep:
+        builder.button(text="⏭ Оставить текущее", callback_data="form:keep")
     builder.button(text="⬅️ Назад", callback_data="form:back")
-    builder.adjust(2, 1)
+    builder.adjust(2, 1, 1)
     return builder.as_markup()
 
 
+def form_navigation_keyboard(allow_keep: bool = False) -> InlineKeyboardMarkup:
+    rows = []
+    if allow_keep:
+        rows.append([InlineKeyboardButton(text="⏭ Оставить текущее", callback_data="form:keep")])
+    rows.extend([
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="form:back")],
+        [InlineKeyboardButton(text="❌ Отменить", callback_data="form:cancel")],
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def back_cancel_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="form:back")],
-            [InlineKeyboardButton(text="❌ Отменить", callback_data="form:cancel")],
-        ]
-    )
+    return form_navigation_keyboard(False)

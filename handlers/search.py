@@ -21,21 +21,23 @@ logger = logging.getLogger(__name__)
 @router.message(Command("search"))
 @router.message(F.text == SEARCH_BUTTON)
 async def start_search_message(message: Message, db: Database) -> None:
-    await _send_search_results(message, db)
+    await _render_search_card(message, db, message.from_user.id, 0, edit=False)
 
 
 @router.callback_query(F.data == "search:start")
 async def start_search(callback: CallbackQuery, db: Database) -> None:
-    await _send_search_results(callback.message, db, user_id=callback.from_user.id)
+    await _render_search_card(callback.message, db, callback.from_user.id, 0, edit=True)
     await callback.answer()
 
 
-@router.callback_query(F.data == "search:skip")
-async def skip_card(callback: CallbackQuery) -> None:
-    await callback.answer("Карточка пропущена. Запустите поиск снова, чтобы увидеть другие анкеты.")
+@router.callback_query(F.data.startswith("search:card:"))
+async def paginate_search(callback: CallbackQuery, db: Database) -> None:
+    index = int(callback.data.split(":")[-1])
+    await _render_search_card(callback.message, db, callback.from_user.id, index, edit=True)
+    await callback.answer()
 
 
-@router.callback_query(F.data.startswith("request:promo:") | F.data.startswith("request:activity:"))
+@router.callback_query(F.data.startswith("request:promo:") | F.data.startswith("request:activity:") | F.data.startswith("request:collab:"))
 async def create_collaboration_request(callback: CallbackQuery, db: Database) -> None:
     _, request_type, receiver_raw = callback.data.split(":")
     sender = await db.get_user(callback.from_user.id)
@@ -45,10 +47,11 @@ async def create_collaboration_request(callback: CallbackQuery, db: Database) ->
         await callback.answer("Анкета не найдена. Попробуйте обновить поиск.", show_alert=True)
         return
 
-    request_id = await db.create_request(sender.telegram_id, receiver.telegram_id, request_type)
-    label = REQUEST_LABELS[request_type]
+    db_request_type = "activity" if request_type == "collab" else request_type
+    request_id = await db.create_request(sender.telegram_id, receiver.telegram_id, db_request_type)
+    label = REQUEST_LABELS.get(request_type, "🤝 коллаборация")
     await callback.answer("Запрос отправлен ✨", show_alert=False)
-    await callback.message.answer(
+    await callback.message.edit_text(
         f"Запрос на {label} отправлен каналу <b>{escape(receiver.channel_name)}</b>.\n"
         "Личные контакты будут раскрыты только после взаимного согласия."
     )
@@ -147,32 +150,48 @@ async def vote_reputation(callback: CallbackQuery, db: Database) -> None:
     await callback.answer("Репутация обновлена")
 
 
-async def _send_search_results(message: Message, db: Database, user_id: int | None = None) -> None:
-    telegram_id = user_id or message.from_user.id
-    profile = await db.get_user(telegram_id)
+async def _render_search_card(message: Message, db: Database, user_id: int, index: int, *, edit: bool) -> None:
+    profile = await db.get_user(user_id)
     if not profile:
-        await message.answer(
+        await _send_or_edit(
+            message,
             "Чтобы найти людей, сначала нужна ваша анкета. Нажмите «Создать анкету» на нижней панели ✨",
-            reply_markup=main_reply_keyboard(has_profile=False),
+            edit=edit,
+            reply_markup=None,
         )
         return
 
-    candidates = await db.list_users_except(telegram_id)
-    matches = find_matches(profile, candidates)
+    matches = find_matches(profile, await db.list_users_except(user_id))
     if not matches:
-        await message.answer(
+        await _send_or_edit(
+            message,
             "Пока не нашлось подходящих анкет. Загляните позже — Makondo будет расти 🌱",
-            reply_markup=main_reply_keyboard(has_profile=True),
+            edit=edit,
+            reply_markup=None,
         )
         return
 
-    await message.answer(
-        f"Нашлось анкет: <b>{len(matches)}</b>. Показываю лучшие совпадения по тегам и размеру аудитории ✦\n\n"
-        "Личные контакты пользователей скрыты до взаимного согласия."
+    index = max(0, min(index, len(matches) - 1))
+    match = matches[index]
+    reputation = await db.get_reputation(match.telegram_id)
+    text = (
+        "<b>🔎 Поиск анкет</b>\n"
+        "Личные контакты скрыты до взаимного согласия.\n\n"
+        + format_match_card(match, index + 1, len(matches), reputation=reputation)
     )
-    for index, match in enumerate(matches, start=1):
-        reputation = await db.get_reputation(match.telegram_id)
-        await message.answer(
-            format_match_card(match, index, len(matches), reputation=reputation),
-            reply_markup=result_card_keyboard(match.telegram_id),
-        )
+    await _send_or_edit(
+        message,
+        text,
+        edit=edit,
+        reply_markup=result_card_keyboard(match.telegram_id, index, len(matches)),
+    )
+
+
+async def _send_or_edit(message: Message, text: str, *, edit: bool, reply_markup=None) -> None:
+    if edit:
+        try:
+            await message.edit_text(text, reply_markup=reply_markup)
+            return
+        except TelegramBadRequest:
+            pass
+    await message.answer(text, reply_markup=reply_markup)

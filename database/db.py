@@ -41,12 +41,13 @@ class Database:
                     content_type TEXT NOT NULL CHECK (content_type IN ('SFW', 'NSFW')),
                     art_examples TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'collaboration',
+                    donation_total INTEGER NOT NULL DEFAULT 0,
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
                 """
             )
-            await self._ensure_user_status_column(db)
+            await self._ensure_user_extra_columns(db)
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS requests (
@@ -117,12 +118,16 @@ class Database:
         logger.info("Database initialized at %s", self.path)
 
     @staticmethod
-    async def _ensure_user_status_column(db: aiosqlite.Connection) -> None:
+    async def _ensure_user_extra_columns(db: aiosqlite.Connection) -> None:
         cursor = await db.execute("PRAGMA table_info(users)")
         columns = {row[1] for row in await cursor.fetchall()}
         if "status" not in columns:
             await db.execute(
                 "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'collaboration'"
+            )
+        if "donation_total" not in columns:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN donation_total INTEGER NOT NULL DEFAULT 0"
             )
 
     async def upsert_user(self, profile: UserProfile) -> None:
@@ -131,8 +136,8 @@ class Database:
                 """
                 INSERT INTO users (
                     telegram_id, username, channel_name, channel_link, description,
-                    subscribers, tags, content_type, art_examples, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    subscribers, tags, content_type, art_examples, status, donation_total
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(telegram_id) DO UPDATE SET
                     username = excluded.username,
                     channel_name = excluded.channel_name,
@@ -143,6 +148,7 @@ class Database:
                     content_type = excluded.content_type,
                     art_examples = excluded.art_examples,
                     status = excluded.status,
+                    donation_total = MAX(users.donation_total, excluded.donation_total),
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 (
@@ -156,7 +162,19 @@ class Database:
                     profile.content_type,
                     profile.art_examples,
                     profile.status,
+                    profile.donation_total,
                 ),
+            )
+            await db.execute(
+                """
+                UPDATE users
+                SET donation_total = MAX(
+                    donation_total,
+                    COALESCE((SELECT SUM(amount) FROM donations WHERE user_id = ?), 0)
+                )
+                WHERE telegram_id = ?
+                """,
+                (profile.telegram_id, profile.telegram_id),
             )
             await db.commit()
 
@@ -227,6 +245,10 @@ class Database:
             cursor = await db.execute(
                 "INSERT INTO donations(user_id, amount, currency) VALUES (?, ?, ?)",
                 (user_id, amount, currency),
+            )
+            await db.execute(
+                "UPDATE users SET donation_total = donation_total + ? WHERE telegram_id = ?",
+                (amount, user_id),
             )
             await db.commit()
             return int(cursor.lastrowid)
@@ -309,6 +331,7 @@ class Database:
             content_type=row["content_type"],
             art_examples=row["art_examples"],
             status=row["status"] if "status" in row.keys() else DEFAULT_STATUS,
+            donation_total=row["donation_total"] if "donation_total" in row.keys() else 0,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

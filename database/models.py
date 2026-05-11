@@ -23,6 +23,7 @@ class UserProfile:
     content_type: ContentType
     art_examples: str
     status: str = DEFAULT_STATUS
+    donation_total: int = 0
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
