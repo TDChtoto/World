@@ -3,6 +3,7 @@ from __future__ import annotations
 from html import escape
 
 from database.models import UserProfile
+from keyboards.status import status_label
 
 REQUEST_LABELS = {
     "promo": "📢 взаимопиар",
@@ -48,6 +49,7 @@ def format_profile(
         f"{username_line}"
         f"<b>🌊 Аудитория:</b> {format_subscribers(profile.subscribers)} подписчиков\n"
         f"<b>🌓 Контент:</b> {escape(profile.content_type)}\n"
+        f"<b>🎯 Статус:</b> {escape(status_label(profile.status))}\n"
         f"{format_reputation(reputation)}"
         f"<b>🏷 Теги:</b> {escape(profile.tags)}\n\n"
         f"<b>Описание</b>\n{escape(profile.description)}\n\n"

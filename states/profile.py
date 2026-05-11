@@ -8,4 +8,5 @@ class ProfileForm(StatesGroup):
     subscribers = State()
     tags = State()
     content_type = State()
+    status = State()
     art_examples = State()

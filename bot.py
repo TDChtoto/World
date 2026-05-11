@@ -11,7 +11,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from config.settings import load_settings
 from database.db import Database
-from handlers import common, profile, search
+from handlers import common, donations, profile, search
 from middlewares.basic import BasicChecksMiddleware
 
 
@@ -41,6 +41,7 @@ async def main() -> None:
     dp.include_router(common.router)
     dp.include_router(profile.router)
     dp.include_router(search.router)
+    dp.include_router(donations.router)
 
     await bot.set_my_commands(
         [
@@ -48,6 +49,7 @@ async def main() -> None:
             BotCommand(command="menu", description="Главное меню"),
             BotCommand(command="profile", description="Моя анкета"),
             BotCommand(command="search", description="Найти людей"),
+            BotCommand(command="support", description="Поддержать проект"),
             BotCommand(command="cancel", description="Отменить заполнение анкеты"),
         ]
     )

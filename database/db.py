@@ -6,7 +6,7 @@ from typing import Iterable
 
 import aiosqlite
 
-from database.models import CollaborationRequest, UserProfile
+from database.models import DEFAULT_STATUS, CollaborationRequest, UserProfile
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +40,13 @@ class Database:
                     tags TEXT NOT NULL,
                     content_type TEXT NOT NULL CHECK (content_type IN ('SFW', 'NSFW')),
                     art_examples TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'collaboration',
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
                 """
             )
+            await self._ensure_user_status_column(db)
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS requests (
@@ -94,8 +96,34 @@ class Database:
                 ON reputation_votes(target_id, value)
                 """
             )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS donations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    amount INTEGER NOT NULL CHECK (amount > 0),
+                    currency TEXT NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_donations_user
+                ON donations(user_id)
+                """
+            )
             await db.commit()
         logger.info("Database initialized at %s", self.path)
+
+    @staticmethod
+    async def _ensure_user_status_column(db: aiosqlite.Connection) -> None:
+        cursor = await db.execute("PRAGMA table_info(users)")
+        columns = {row[1] for row in await cursor.fetchall()}
+        if "status" not in columns:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'collaboration'"
+            )
 
     async def upsert_user(self, profile: UserProfile) -> None:
         async with aiosqlite.connect(self.path) as db:
@@ -103,8 +131,8 @@ class Database:
                 """
                 INSERT INTO users (
                     telegram_id, username, channel_name, channel_link, description,
-                    subscribers, tags, content_type, art_examples
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    subscribers, tags, content_type, art_examples, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(telegram_id) DO UPDATE SET
                     username = excluded.username,
                     channel_name = excluded.channel_name,
@@ -114,6 +142,7 @@ class Database:
                     tags = excluded.tags,
                     content_type = excluded.content_type,
                     art_examples = excluded.art_examples,
+                    status = excluded.status,
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 (
@@ -126,6 +155,7 @@ class Database:
                     profile.tags,
                     profile.content_type,
                     profile.art_examples,
+                    profile.status,
                 ),
             )
             await db.commit()
@@ -167,6 +197,45 @@ class Database:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, request_id))
             await db.commit()
+
+    async def update_user_status(self, telegram_id: int, status: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE users SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = ?",
+                (status, telegram_id),
+            )
+            await db.commit()
+
+    async def delete_user_profile(self, telegram_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("PRAGMA foreign_keys = ON")
+            await db.execute(
+                """
+                DELETE FROM reputation_votes
+                WHERE voter_id = ? OR target_id = ? OR request_id IN (
+                    SELECT id FROM requests WHERE sender_id = ? OR receiver_id = ?
+                )
+                """,
+                (telegram_id, telegram_id, telegram_id, telegram_id),
+            )
+            await db.execute("DELETE FROM requests WHERE sender_id = ? OR receiver_id = ?", (telegram_id, telegram_id))
+            await db.execute("DELETE FROM users WHERE telegram_id = ?", (telegram_id,))
+            await db.commit()
+
+    async def create_donation(self, user_id: int, amount: int, currency: str) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                "INSERT INTO donations(user_id, amount, currency) VALUES (?, ?, ?)",
+                (user_id, amount, currency),
+            )
+            await db.commit()
+            return int(cursor.lastrowid)
+
+    async def get_donation_supporters_count(self) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute("SELECT COUNT(DISTINCT user_id) FROM donations")
+            row = await cursor.fetchone()
+            return int(row[0])
 
     async def add_reputation_vote(self, request_id: int, voter_id: int, target_id: int, value: int) -> bool:
         """Create or update a reputation vote after an accepted collaboration.
@@ -239,6 +308,7 @@ class Database:
             tags=row["tags"],
             content_type=row["content_type"],
             art_examples=row["art_examples"],
+            status=row["status"] if "status" in row.keys() else DEFAULT_STATUS,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

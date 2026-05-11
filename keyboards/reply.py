@@ -3,6 +3,7 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 PROFILE_BUTTON = "🪪 Моя анкета"
 SEARCH_BUTTON = "🔎 Найти людей"
+SUPPORT_BUTTON = "💛 Поддержать проект"
 CREATE_PROFILE_BUTTON = "✨ Создать анкету"
 EDIT_PROFILE_BUTTON = "✏️ Редактировать анкету"
 BACK_TO_MENU_BUTTON = "⬅️ В главное меню"
@@ -14,6 +15,7 @@ def main_reply_keyboard(has_profile: bool = False) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=PROFILE_BUTTON), KeyboardButton(text=SEARCH_BUTTON)],
+            [KeyboardButton(text=SUPPORT_BUTTON)],
             [KeyboardButton(text=profile_action)],
             [KeyboardButton(text=BACK_TO_MENU_BUTTON)],
         ],

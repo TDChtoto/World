@@ -10,8 +10,9 @@ from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 from database.db import Database
 from database.models import UserProfile
 from handlers.texts import format_profile
-from keyboards.main import back_cancel_keyboard, content_type_keyboard, profile_keyboard
+from keyboards.main import back_cancel_keyboard, content_type_keyboard, delete_profile_keyboard, profile_keyboard
 from keyboards.reply import CREATE_PROFILE_BUTTON, EDIT_PROFILE_BUTTON, PROFILE_BUTTON, main_reply_keyboard
+from keyboards.status import DEFAULT_STATUS, STATUS_OPTIONS, status_keyboard, status_label
 from states.profile import ProfileForm
 
 router = Router(name="profile")
@@ -23,6 +24,7 @@ STATE_ORDER = [
     ProfileForm.subscribers,
     ProfileForm.tags,
     ProfileForm.content_type,
+    ProfileForm.status,
     ProfileForm.art_examples,
 ]
 
@@ -33,6 +35,7 @@ PROMPTS = {
     ProfileForm.subscribers.state: "Сколько подписчиков сейчас у канала? Отправьте число.",
     ProfileForm.tags.state: "Добавьте теги через запятую: портреты, adopt, фэнтези, анимация",
     ProfileForm.content_type.state: "Выберите тип контента:",
+    ProfileForm.status.state: "Выберите основной статус анкеты — что вы сейчас ищете в Makondo?",
     ProfileForm.art_examples.state: "Пришлите ссылки на примеры артов или постов. Можно несколько ссылок одним сообщением.",
 }
 
@@ -81,6 +84,57 @@ async def start_profile_form(callback: CallbackQuery, state: FSMContext, db: Dat
         reply_markup=back_cancel_keyboard(),
     )
     await callback.answer()
+
+
+@router.callback_query(F.data == "profile:status")
+async def change_status(callback: CallbackQuery, db: Database) -> None:
+    profile = await db.get_user(callback.from_user.id)
+    if not profile:
+        await callback.answer("Сначала создайте анкету.", show_alert=True)
+        return
+    await callback.message.edit_text(
+        "<b>🔄 Изменить статус</b>\n\n"
+        "Выберите, что вы сейчас ищете. Статус будет виден в анкете и поможет поиску находить более близкие цели.",
+        reply_markup=status_keyboard("profile:status:set"),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("profile:status:set:"))
+async def set_profile_status(callback: CallbackQuery, db: Database) -> None:
+    status = callback.data.split(":")[-1]
+    if status not in STATUS_OPTIONS:
+        await callback.answer("Не удалось выбрать статус. Попробуйте ещё раз.", show_alert=True)
+        return
+    await db.update_user_status(callback.from_user.id, status)
+    await callback.message.edit_text(
+        f"Статус обновлён ✨\n\n<b>🎯 Теперь в анкете:</b> {status_label(status)}",
+        reply_markup=profile_keyboard(),
+    )
+    await callback.answer("Статус обновлён")
+
+
+@router.callback_query(F.data == "profile:delete")
+async def ask_delete_profile(callback: CallbackQuery, db: Database) -> None:
+    profile = await db.get_user(callback.from_user.id)
+    if not profile:
+        await callback.answer("Анкета уже не найдена.", show_alert=True)
+        return
+    await callback.message.edit_text(
+        "<b>Вы уверены, что хотите удалить анкету?</b>\n\n"
+        "Это действие нельзя отменить. Анкета исчезнет из поиска, а связанные запросы будут удалены.",
+        reply_markup=delete_profile_keyboard(),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "profile:delete:confirm")
+async def confirm_delete_profile(callback: CallbackQuery, state: FSMContext, db: Database) -> None:
+    await state.clear()
+    await db.delete_user_profile(callback.from_user.id)
+    await callback.message.edit_text("🗑 Ваша анкета была удалена")
+    await callback.message.answer("Если захотите вернуться — создайте новую анкету через нижнюю панель.", reply_markup=main_reply_keyboard(False))
+    await callback.answer("Анкета удалена")
 
 
 @router.callback_query(F.data == "form:cancel")
@@ -180,14 +234,31 @@ async def process_tags(message: Message, state: FSMContext) -> None:
 async def process_content_type(callback: CallbackQuery, state: FSMContext) -> None:
     content_type = callback.data.split(":")[-1]
     await state.update_data(content_type=content_type)
-    await state.set_state(ProfileForm.art_examples)
-    await callback.message.edit_text(PROMPTS[ProfileForm.art_examples.state], reply_markup=back_cancel_keyboard())
+    await state.set_state(ProfileForm.status)
+    await callback.message.edit_text(PROMPTS[ProfileForm.status.state], reply_markup=status_keyboard("form:status"))
     await callback.answer()
 
 
 @router.message(ProfileForm.content_type)
 async def content_type_text_fallback(message: Message) -> None:
     await message.answer("Пожалуйста, выберите SFW или NSFW кнопкой ниже.", reply_markup=content_type_keyboard())
+
+
+@router.callback_query(ProfileForm.status, F.data.startswith("form:status:"))
+async def process_status(callback: CallbackQuery, state: FSMContext) -> None:
+    status = callback.data.split(":")[-1]
+    if status not in STATUS_OPTIONS:
+        await callback.answer("Не удалось выбрать статус. Попробуйте ещё раз.", show_alert=True)
+        return
+    await state.update_data(status=status)
+    await state.set_state(ProfileForm.art_examples)
+    await callback.message.edit_text(PROMPTS[ProfileForm.art_examples.state], reply_markup=back_cancel_keyboard())
+    await callback.answer()
+
+
+@router.message(ProfileForm.status)
+async def status_text_fallback(message: Message) -> None:
+    await message.answer("Пожалуйста, выберите статус кнопкой ниже.", reply_markup=status_keyboard("form:status"))
 
 
 @router.message(ProfileForm.art_examples)
@@ -209,6 +280,7 @@ async def process_art_examples(message: Message, state: FSMContext, db: Database
         tags=data["tags"],
         content_type=data["content_type"],
         art_examples=data["art_examples"],
+        status=data.get("status", DEFAULT_STATUS),
     )
     await db.upsert_user(profile)
     await state.clear()
@@ -261,6 +333,7 @@ async def _prepare_profile_form(telegram_id: int, username: str | None, state: F
             subscribers=profile.subscribers,
             tags=profile.tags,
             content_type=profile.content_type,
+            status=profile.status,
             art_examples=profile.art_examples,
         )
     await state.update_data(username=username)
@@ -286,4 +359,6 @@ def _normalize_channel_link(value: str) -> str:
 def _keyboard_for_state(state_name: str):
     if state_name == ProfileForm.content_type.state:
         return content_type_keyboard()
+    if state_name == ProfileForm.status.state:
+        return status_keyboard("form:status")
     return back_cancel_keyboard()

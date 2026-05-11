@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+DEFAULT_STATUS = "collaboration"
+
 ContentType = Literal["SFW", "NSFW"]
 RequestType = Literal["promo", "activity"]
 RequestStatus = Literal["pending", "accepted", "declined"]
@@ -20,6 +22,7 @@ class UserProfile:
     tags: str
     content_type: ContentType
     art_examples: str
+    status: str = DEFAULT_STATUS
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
