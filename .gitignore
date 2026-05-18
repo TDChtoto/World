@@ -1,0 +1,15 @@
+# Environment variables and secrets
+.env
+
+# Local SQLite databases and backups
+*.sqlite
+*.sqlite3
+*.db
+*.db3
+*_backup.sqlite3
+
+# Python cache/build artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
